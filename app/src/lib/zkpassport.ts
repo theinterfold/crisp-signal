@@ -55,6 +55,12 @@ export type ProofSummary = {
   version: string | undefined
 }
 
+/** `getProofData` of `@zkpassport/utils`: splits an outer proof's hex into its proof and public inputs. */
+type ProofDataReader = (proof: string, publicInputs: number) => { publicInputs: string[] }
+
+/** The nullifier types ZKPassport gives its mock (test) documents: `NON_SALTED_MOCK` and `SALTED_MOCK`. */
+const MOCK_NULLIFIER_TYPES = [2, 3]
+
 /** `outer_count_5` → 5: the number of subproofs the outer circuit aggregates. */
 const subproofsOf = (name: string | undefined) => {
   const match = name?.match(/(\d+)$/)
@@ -70,7 +76,11 @@ export const registrationSubproofs = (rules: Pick<PollRules, 'minAge' | 'nationa
  * after minutes of proving on Aztec, so everything knowable from the result is checked here and reported with the proof's own
  * `name` and `version`.
  */
-export function selectOuterProof(proofs: ProofResult[], expected: { subproofs: 4 | 5 | 6; circuitsVersion: string }): ProofSummary {
+export function selectOuterProof(
+  proofs: ProofResult[],
+  expected: { subproofs: 4 | 5 | 6; circuitsVersion: string; allowMockDocuments: boolean },
+  getProofData: ProofDataReader,
+): ProofSummary {
   const seen = proofs.map((p) => `${p.name ?? '?'}@${p.version ?? '?'}`).join(', ') || 'none'
   console.info('ZKPassport returned proofs', proofs.map((p) => ({ name: p.name, version: p.version, index: p.index, total: p.total })))
 
@@ -91,6 +101,17 @@ export function selectOuterProof(proofs: ProofResult[], expected: { subproofs: 4
     throw new Error(
       `ZKPassport returned the proof ${outer.name} of circuits ${outer.version}, but this poll verifies circuits ${expected.circuitsVersion}. ` +
         'The ZKPassport app and the poll are on different circuit releases.',
+    )
+  }
+  // The contract reads the nullifier type from the proof's public inputs (`K + 2` of `K + 6`) and refuses a mock one unless the round
+  // accepts test documents ("nullifier type requires dev mode"), which is only found out after the transaction is simulated.
+  const publicInputs = getProofData(outer.proof, expected.subproofs + 6).publicInputs
+  const nullifierType = Number(BigInt(publicInputs[expected.subproofs + 2]))
+  console.info('ZKPassport proof nullifier type', nullifierType)
+  if (MOCK_NULLIFIER_TYPES.includes(nullifierType) && !expected.allowMockDocuments) {
+    throw new Error(
+      `The ZKPassport app returned a proof for a test (mock) document (nullifier type ${nullifierType}), but this poll accepts real documents only. ` +
+        'Scan a real passport or ID card; if you did, check that the ZKPassport app is not in its developer or test mode.',
     )
   }
   return summary
@@ -124,7 +145,7 @@ export async function requestPassportProof(
 ): Promise<PassportRequest> {
   // The SDK and its prover dependencies are large; only voters who verify download them.
   keepBbCache()
-  const [{ ZKPassport, NullifierType }, qrcode] = await Promise.all([import('@zkpassport/sdk'), import('qrcode')])
+  const [{ ZKPassport, NullifierType }, { getProofData }, qrcode] = await Promise.all([import('@zkpassport/sdk'), import('@zkpassport/utils'), import('qrcode')])
   const zkPassport = new ZKPassport(domain)
   let query = await zkPassport.request({
     name: 'CRISP Signal',
@@ -152,7 +173,7 @@ export async function requestPassportProof(
   request.onError((error: unknown) => events.onError(typeof error === 'string' ? error : String(error)))
   request.onSuccess(({ proofs }) => {
     try {
-      return onProof(selectOuterProof(proofs, { subproofs: registrationSubproofs(rules), circuitsVersion: expected.circuitsVersion }))
+      return onProof(selectOuterProof(proofs, { subproofs: registrationSubproofs(rules), circuitsVersion: expected.circuitsVersion, allowMockDocuments: rules.allowMockDocuments }, getProofData))
     } catch (error) {
       events.onError(error instanceof Error ? error.message : String(error))
       return false
