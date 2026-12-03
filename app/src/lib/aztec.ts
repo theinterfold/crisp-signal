@@ -291,9 +291,9 @@ let clientPromise: Promise<CrispAztec> | undefined
 /** The `crisp_aztec` contract as a voter's session calls it. */
 export function getClient(): Promise<CrispAztec> {
   clientPromise ??= (async () => {
-    const [{ CrispAztec }, session, { aztecContract }] = await Promise.all([loadPassportSdk(), getSession(), loadDeployment()])
+    const [{ connectCrispAztec }, session, { aztecContract }] = await Promise.all([import('./register'), getSession(), loadDeployment()])
     setEngineStep('Connecting to the poll contract')
-    return CrispAztec.connect(session, aztecContract)
+    return connectCrispAztec(session, aztecContract)
   })()
   clientPromise.then(
     () => setEngineStep(undefined),

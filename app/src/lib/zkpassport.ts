@@ -24,6 +24,21 @@ export function aztecNetworkOf(configured?: string): AztecNetwork | undefined {
   throw new Error(`VITE_ZKPASSPORT_AZTEC_NETWORK must be aztec or aztec_testnet, not "${configured}".`)
 }
 
+/**
+ * The ZKPassport SDK's verifier migrates its CRS cache once per origin: it deletes the IndexedDB database `keyval-store` (unless
+ * localStorage says the migration ran) before it first verifies. bb.js keeps the app's own SRS in that same database (idb-keyval) and holds
+ * a connection to it that never closes, so the delete stays blocked, every later open of the database queues behind it, and the SDK's
+ * verification (and with it the registration) hangs. This origin has nothing to migrate, so mark the migration as done before the SDK runs.
+ */
+const ZKPASSPORT_BB_CACHE_MARKER = ['__zkpassport_bb_version', 'v5'] as const
+const keepBbCache = () => {
+  try {
+    localStorage.setItem(...ZKPASSPORT_BB_CACHE_MARKER)
+  } catch {
+    // No localStorage: the SDK skips the migration as well.
+  }
+}
+
 /** What the phone does. */
 export type PassportRequestEvents = {
   onScanned: () => void
@@ -34,7 +49,8 @@ export type PassportRequestEvents = {
 
 /** What the ZKPassport app returned, in the form registration consumes, with what is logged and reported when it does not fit. */
 export type ProofSummary = {
-  result: CompressedProofResult
+  /** What registration needs of the result; the circuits version goes into the proof capsule. */
+  result: CompressedProofResult & { version?: string }
   name: string | undefined
   version: string | undefined
 }
@@ -62,7 +78,7 @@ export function selectOuterProof(proofs: ProofResult[], expected: { subproofs: 4
   if (!outer?.proof || !outer.vkeyHash) {
     throw new Error(`ZKPassport returned no compressed outer proof (proofs received: ${seen}). Update the ZKPassport app and try again.`)
   }
-  const summary = { result: { proof: outer.proof, vkeyHash: outer.vkeyHash }, name: outer.name, version: outer.version }
+  const summary = { result: { proof: outer.proof, vkeyHash: outer.vkeyHash, version: outer.version }, name: outer.name, version: outer.version }
 
   const subproofs = subproofsOf(outer.name)
   if (subproofs !== undefined && subproofs !== expected.subproofs) {
@@ -107,6 +123,7 @@ export async function requestPassportProof(
   events: PassportRequestEvents,
 ): Promise<PassportRequest> {
   // The SDK and its prover dependencies are large; only voters who verify download them.
+  keepBbCache()
   const [{ ZKPassport, NullifierType }, qrcode] = await Promise.all([import('@zkpassport/sdk'), import('qrcode')])
   const zkPassport = new ZKPassport(domain)
   let query = await zkPassport.request({
