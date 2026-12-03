@@ -8,8 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit"
   },
   "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
   "dependencies": {
@@ -49,8 +48,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.8.3",
     "vite": "^5.4.21",
-    "vite-plugin-node-polyfills": "^0.22.0",
-    "vitest": "^2.1.9"
+    "vite-plugin-node-polyfills": "^0.22.0"
   },
   "overrides": {
     "@crisp-e3/sdk": "$@crisp-e3/sdk"
