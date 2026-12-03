@@ -53,7 +53,10 @@ sequenceDiagram
   the Aztec account bound into the proof, then proves and sends
   `register` / `register_with_age` / `register_with_nationality` / `register_with_age_and_nationality`
   in the browser. Fees are paid by Aztec's SponsoredFPC, so voters need no wallet and no gas.
-  Each document registers once per poll.
+  Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
+  the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
+  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles.
+  The Aztec engine (PXE, account, contract) starts in the background when the app opens; registration shows the step it is on.
   The registered slot is an EVM key made for this poll and kept in `localStorage`, so the voter's
   account and the slot are not linked on chain.
 - **Metadata** (title, organisation, description, option labels) is pinned to IPFS by the app's

@@ -394,7 +394,8 @@ export function randomRegistrant(members: readonly Address[]): Address {
 export async function registerSlot(args: { e3Id: bigint; proof: CompressedProofResult }): Promise<{ slot: Address; txHash: string }> {
   const client = await getClient()
   const slot = slotKeys.address(slotKeys.getOrCreate(args.e3Id))
-  const sent = await client.register({ e3Id: args.e3Id, slot, proof: args.proof })
+  const { registerWithZkPassport } = await import('./register')
+  const sent = await registerWithZkPassport(client, { e3Id: args.e3Id, slot, proof: args.proof })
   invalidateLogs()
   return { slot, txHash: sent.txHash }
 }

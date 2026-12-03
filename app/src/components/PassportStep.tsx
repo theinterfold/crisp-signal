@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ZKPASSPORT_AZTEC_NETWORK_OVERRIDE, ZKPASSPORT_DOMAIN } from '../config'
 import { crispAztecProgramAbi } from '../lib/abi'
-import { getClient, getNode, getSession, loadRound, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
+import { getClient, getNode, getSession, loadRound, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
 import { errorMessage } from '../lib/format'
 import { useRulesCheck, type Poll } from '../lib/polls'
 import { registerSlot } from '../lib/vote'
@@ -36,6 +36,15 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
   const [error, setError] = useState<string>()
   const [request, setRequest] = useState<PassportRequest>()
   const requestRef = useRef<PassportRequest>()
+  const engine = useEngineStep()
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!engine) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [engine])
+  const statusText = status === 'opening' && engine ? `${engine.label}… ${Math.max(0, Math.round((now - engine.since) / 1000))} s` : STATUS_TEXT[status]
 
   useEffect(() => () => requestRef.current?.cancel(), [])
 
@@ -133,7 +142,7 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       )}
       {busy && (
         <div className="row small">
-          <span className="spinner" /> {STATUS_TEXT[status]}
+          <span className="spinner" /> {statusText}
         </div>
       )}
       {blocked && <Notice tone="error">{blocked} Do not register for this poll.</Notice>}
