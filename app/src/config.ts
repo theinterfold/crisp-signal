@@ -36,10 +36,12 @@ export const AZTEC_EXPLORER_URL: string = (env.VITE_AZTEC_EXPLORER_URL || 'https
  */
 export const ZKPASSPORT_DOMAIN: string = env.VITE_ZKPASSPORT_DOMAIN || 'poll.theinterfold.com'
 /**
- * Optional explicit Aztec network (`aztec_testnet` or `aztec`) the ZKPassport proof is bound to. Unset, it is derived from the Aztec
- * node's L1 chain (`aztecNetworkOf`), so a mainnet deployment binds `aztec` and the testnet one `aztec_testnet` with no code change.
+ * Optional (`aztec_testnet` or `aztec`): also bind the ZKPassport proof to this Aztec network. Unset (the default), only the voter's
+ * Aztec account is bound. It must match the verifier the deployed `CrispAztec` vendors: a verifier from before ZKPassport's chain binding
+ * commits to `user_address` alone, and a proof that also binds `chain` fails with "param commitment mismatch" (and the other way round).
+ * Set it only once the deployment's contract is updated to the verifier that checks the chain.
  */
-export const ZKPASSPORT_AZTEC_NETWORK_OVERRIDE: string | undefined = env.VITE_ZKPASSPORT_AZTEC_NETWORK || undefined
+export const ZKPASSPORT_AZTEC_NETWORK: string | undefined = env.VITE_ZKPASSPORT_AZTEC_NETWORK || undefined
 export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || 'https://gateway.pinata.cloud/ipfs/').replace(/\/?$/, '/')
 export const WALLETCONNECT_PROJECT_ID: string | undefined = env.VITE_WALLETCONNECT_PROJECT_ID || undefined
 

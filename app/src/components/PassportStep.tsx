@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ZKPASSPORT_AZTEC_NETWORK_OVERRIDE, ZKPASSPORT_DOMAIN } from '../config'
+import { ZKPASSPORT_AZTEC_NETWORK, ZKPASSPORT_DOMAIN } from '../config'
 import { crispAztecProgramAbi } from '../lib/abi'
-import { getClient, getNode, getSession, loadRound, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
+import { getClient, getSession, loadRound, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
 import { errorMessage } from '../lib/format'
 import { useRulesCheck, type Poll } from '../lib/polls'
 import { registerSlot } from '../lib/vote'
@@ -93,7 +93,7 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       slotKeys.getOrCreate(poll.e3Id)
       const [session, client] = await Promise.all([getSession(), getClient()])
       const requirements = await loadZkPassportRequirements(client)
-      const aztecNetwork = aztecNetworkOf(await (await getNode()).getChainId(), ZKPASSPORT_AZTEC_NETWORK_OVERRIDE)
+      const aztecNetwork = aztecNetworkOf(ZKPASSPORT_AZTEC_NETWORK)
       const opened = await requestPassportProof(
         {
           domain: ZKPASSPORT_DOMAIN,
