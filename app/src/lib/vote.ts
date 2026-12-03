@@ -391,7 +391,7 @@ export function randomRegistrant(members: readonly Address[]): Address {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Registers this browser's slot for the poll with a ZKPassport `compressed` proof bound to this browser's Aztec account. */
-export async function registerSlot(args: { e3Id: bigint; proof: CompressedProofResult }): Promise<{ slot: Address; txHash: string }> {
+export async function registerSlot(args: { e3Id: bigint; proof: CompressedProofResult & { version?: string } }): Promise<{ slot: Address; txHash: string }> {
   const client = await getClient()
   const slot = slotKeys.address(slotKeys.getOrCreate(args.e3Id))
   const sent = await client.register({ e3Id: args.e3Id, slot, proof: args.proof })

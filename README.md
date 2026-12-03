@@ -53,7 +53,10 @@ sequenceDiagram
   the Aztec account bound into the proof, then proves and sends
   `register` / `register_with_age` / `register_with_nationality` / `register_with_age_and_nationality`
   in the browser. Fees are paid by Aztec's SponsoredFPC, so voters need no wallet and no gas.
-  Each document registers once per poll.
+  Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
+  the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
+  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) differs from what `@crisp-e3/aztec` 0.29.0 bundles in its class and in the proof capsule (`vk ‖ proof ‖ public_inputs ‖ circuit_version`), so `app/src/lib/register.ts` connects with its vendored artifact and builds that capsule.
+  The Aztec engine (PXE, account, contract) starts in the background when the app opens; registration shows the step it is on.
   The registered slot is an EVM key made for this poll and kept in `localStorage`, so the voter's
   account and the slot are not linked on chain.
 - **Metadata** (title, organisation, description, option labels) is pinned to IPFS by the app's
@@ -127,13 +130,13 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 
 | Variable | Purpose |
 |---|---|
-| `VITE_BOARD_ADDRESS` | Deployed `CrispSignalAztec` (required) |
+| `VITE_BOARD_ADDRESS` | Deployed `CrispSignalAztec` (required). Sepolia testnet: `0x9F2b02cacCC113F330d9803a118BD2E46F62BfA0`, whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network, so set `VITE_ZKPASSPORT_AZTEC_NETWORK=aztec_testnet` with it |
 | `VITE_SEPOLIA_RPC_URL` | Ethereum reads |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
 | `VITE_AZTEC_EXPLORER_URL` | Block explorer Aztec transactions and contracts link to (default `https://testnet.aztecscan.xyz`, Aztec-Scan's testnet instance: `/tx-effects/<hash>`, `/contracts/instances/<address>`) |
 | `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll.theinterfold.com`) |
-| `VITE_ZKPASSPORT_AZTEC_NETWORK` | optional: `aztec_testnet` or `aztec`; default follows the Aztec node's L1 chain (Sepolia → `aztec_testnet`, Ethereum → `aztec`) |
+| `VITE_ZKPASSPORT_AZTEC_NETWORK` | optional: `aztec_testnet` or `aztec`. Unset (default), the proof is bound to the voter's account only. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
 | `VITE_IPFS_GATEWAY` | Reads poll metadata |
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional: adds WalletConnect to the wallet modal (poll creators only) |

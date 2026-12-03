@@ -5,6 +5,7 @@ import type * as PassportModule from '@crisp-e3/aztec/passport'
 import type { CrispAztec } from '@crisp-e3/aztec/passport'
 import type { AztecSession, InputCommitted, MemberRegistered, RoundClosed, RoundOpened, KeyPublished, WithOrigin } from '@crisp-e3/aztec'
 import { useQuery } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import { getAddress, hexToBigInt, isAddress, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
 import { AZTEC_NODE_URL, BOARD_ADDRESS, CRISP_SERVER_URL } from '../config'
@@ -203,6 +204,21 @@ export function exportSecrets(): string {
 // The Aztec session: an embedded wallet with this browser's account, proving client-side, fees paid by the SponsoredFPC
 // ---------------------------------------------------------------------------------------------------------------
 
+/** The part of the engine start (session, account, contract) that is running, and since when; `undefined` when none is. */
+export type EngineStep = { label: string; since: number }
+let engineStep: EngineStep | undefined
+const engineListeners = new Set<() => void>()
+function setEngineStep(label: string | undefined) {
+  engineStep = label === undefined ? undefined : { label, since: Date.now() }
+  engineListeners.forEach((listener) => listener())
+}
+/** The step the Aztec engine is on while it starts: it starts when the app opens, and the registration flow shows it while it waits. */
+export const useEngineStep = () =>
+  useSyncExternalStore(
+    (listener) => (engineListeners.add(listener), () => void engineListeners.delete(listener)),
+    () => engineStep,
+  )
+
 let sessionPromise: Promise<AztecSession> | undefined
 
 /**
@@ -217,6 +233,7 @@ export function getSession(): Promise<AztecSession> {
 }
 
 async function createSession(): Promise<AztecSession> {
+  setEngineStep('Starting the Aztec engine')
   const [{ createAztecNodeClient }, { SponsoredFeePaymentMethod }, { getContractInstanceFromInstantiationParams }, { Fq, Fr }, { SPONSORED_FPC_SALT }, { SponsoredFPCContract }, { EmbeddedWallet }, { openTmpStore }] =
     await Promise.all([
       import('@aztec-labs/aztec.js/node'),
@@ -232,6 +249,7 @@ async function createSession(): Promise<AztecSession> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   // `ephemeral` covers only the wallet DB: in the browser the PXE still opens the origin's persistent OPFS store, which
   // one tab at a time may hold, so a second tab of the app could not create a session. An in-memory store per page.
+  setEngineStep('Opening the wallet store')
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true, store: await openTmpStore(true) } })
   try {
     let stored: StoredAccount | undefined
@@ -244,6 +262,7 @@ async function createSession(): Promise<AztecSession> {
       stored = { secret: Fr.random().toString(), salt: Fr.random().toString(), signingKey: Fq.random().toString() }
       localStorage.setItem(ACCOUNT_KEY, JSON.stringify(stored))
     }
+    setEngineStep('Creating your Aztec account')
     const account = await wallet.createSchnorrInitializerlessAccount(
       Fr.fromHexString(stored.secret),
       Fr.fromHexString(stored.salt),
@@ -272,10 +291,17 @@ let clientPromise: Promise<CrispAztec> | undefined
 /** The `crisp_aztec` contract as a voter's session calls it. */
 export function getClient(): Promise<CrispAztec> {
   clientPromise ??= (async () => {
-    const [{ CrispAztec }, session, { aztecContract }] = await Promise.all([loadPassportSdk(), getSession(), loadDeployment()])
-    return CrispAztec.connect(session, aztecContract)
+    const [{ connectCrispAztec }, session, { aztecContract }] = await Promise.all([import('./register'), getSession(), loadDeployment()])
+    setEngineStep('Connecting to the poll contract')
+    return connectCrispAztec(session, aztecContract)
   })()
-  clientPromise.catch(() => (clientPromise = undefined))
+  clientPromise.then(
+    () => setEngineStep(undefined),
+    () => {
+      clientPromise = undefined
+      setEngineStep(undefined)
+    },
+  )
   return clientPromise
 }
 
