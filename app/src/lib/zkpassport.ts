@@ -9,6 +9,24 @@ export function unpackCircuitsVersion(packed: bigint): string {
   return `${part(240n)}.${part(224n)}.${part(208n)}`
 }
 
+/** The Aztec networks a ZKPassport proof can be bound to: the ones ZKPassport has a registry of certificate roots on. */
+export type AztecNetwork = 'aztec' | 'aztec_testnet'
+
+/**
+ * The network to bind a proof to: the explicit `override` if given, else the one whose L1 is `l1ChainId` (Sepolia: `aztec_testnet`,
+ * Ethereum: `aztec`). Anything else throws, because an unbound proof is made against Ethereum mainnet's roots and the registry on Aztec
+ * does not hold them.
+ */
+export function aztecNetworkOf(l1ChainId: number | undefined, override?: string): AztecNetwork {
+  if (override !== undefined) {
+    if (override === 'aztec' || override === 'aztec_testnet') return override
+    throw new Error(`VITE_ZKPASSPORT_AZTEC_NETWORK must be aztec or aztec_testnet, not "${override}".`)
+  }
+  if (l1ChainId === 11155111) return 'aztec_testnet'
+  if (l1ChainId === 1) return 'aztec'
+  throw new Error(`The Aztec node reports L1 chain ${l1ChainId ?? 'unknown'}, so the Aztec network to bind the ZKPassport proof to is unknown. Set VITE_ZKPASSPORT_AZTEC_NETWORK.`)
+}
+
 /** What the phone does. */
 export type PassportRequestEvents = {
   onScanned: () => void
@@ -76,6 +94,8 @@ type PassportRequestArgs = {
   purpose: string
   /** The voter's Aztec account: the proof is bound to it, and it sends `register`. */
   aztecAddress: string
+  /** The Aztec network the proof is bound to, so the phone proves against the roots live in that network's ZKPassport registry. */
+  aztecNetwork: AztecNetwork
   expected: { circuitsVersion: string }
   /** The `compressed` outer proof, checked to be of the shape the poll needs; `false` shows ZKPassport's error state. */
   onProof: (proof: ProofSummary) => boolean
@@ -83,10 +103,10 @@ type PassportRequestArgs = {
 
 /**
  * Opens a ZKPassport request for exactly what the contract verifies: its domain, the round's scope, the age floor, the nationality
- * rule, a document-bound identifier, mock documents only if the round allows them, and the voter's Aztec account the proof is bound to.
+ * rule, a document-bound identifier, mock documents only if the round allows them, and the voter's Aztec account and Aztec network the proof is bound to.
  */
 export async function requestPassportProof(
-  { domain, scope, rules, validitySeconds, purpose, aztecAddress, expected, onProof }: PassportRequestArgs,
+  { domain, scope, rules, validitySeconds, purpose, aztecAddress, aztecNetwork, expected, onProof }: PassportRequestArgs,
   events: PassportRequestEvents,
 ): Promise<PassportRequest> {
   // The SDK and its prover dependencies are large; only voters who verify download them.
@@ -108,7 +128,8 @@ export async function requestPassportProof(
   if (rules.nationalityMode === NationalityMode.Out) query = query.out('nationality', rules.countries as never)
 
   if (!isHex(aztecAddress)) throw new Error('The Aztec address is not hex.')
-  const request = query.bind('user_address', aztecAddress).done()
+  if (aztecNetwork !== 'aztec' && aztecNetwork !== 'aztec_testnet') throw new Error(`Unknown Aztec network "${aztecNetwork}".`)
+  const request = query.bind('user_address', aztecAddress).bind('chain', aztecNetwork).done()
 
   request.onRequestReceived(events.onScanned)
   request.onGeneratingProof(events.onProving)
