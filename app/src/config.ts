@@ -35,6 +35,11 @@ export const AZTEC_EXPLORER_URL: string = (env.VITE_AZTEC_EXPLORER_URL || 'https
  * the app runs locally against that deployment.
  */
 export const ZKPASSPORT_DOMAIN: string = env.VITE_ZKPASSPORT_DOMAIN || 'poll.theinterfold.com'
+/**
+ * Optional explicit Aztec network (`aztec_testnet` or `aztec`) the ZKPassport proof is bound to. Unset, it is derived from the Aztec
+ * node's L1 chain (`aztecNetworkOf`), so a mainnet deployment binds `aztec` and the testnet one `aztec_testnet` with no code change.
+ */
+export const ZKPASSPORT_AZTEC_NETWORK_OVERRIDE: string | undefined = env.VITE_ZKPASSPORT_AZTEC_NETWORK || undefined
 export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || 'https://gateway.pinata.cloud/ipfs/').replace(/\/?$/, '/')
 export const WALLETCONNECT_PROJECT_ID: string | undefined = env.VITE_WALLETCONNECT_PROJECT_ID || undefined
 

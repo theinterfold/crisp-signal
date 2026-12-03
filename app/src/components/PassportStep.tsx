@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ZKPASSPORT_DOMAIN } from '../config'
+import { ZKPASSPORT_AZTEC_NETWORK_OVERRIDE, ZKPASSPORT_DOMAIN } from '../config'
 import { crispAztecProgramAbi } from '../lib/abi'
-import { getClient, getSession, loadRound, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
+import { getClient, getNode, getSession, loadRound, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
 import { errorMessage } from '../lib/format'
 import { useRulesCheck, type Poll } from '../lib/polls'
 import { registerSlot } from '../lib/vote'
 import { publicClient } from '../lib/chain'
-import { requestPassportProof, type PassportRequest, type ProofSummary } from '../lib/zkpassport'
+import { aztecNetworkOf, requestPassportProof, type PassportRequest, type ProofSummary } from '../lib/zkpassport'
 import { Notice } from './PollBits'
 
 type Status = 'idle' | 'opening' | 'waiting' | 'scanned' | 'proving' | 'registering'
@@ -84,6 +84,7 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       slotKeys.getOrCreate(poll.e3Id)
       const [session, client] = await Promise.all([getSession(), getClient()])
       const requirements = await loadZkPassportRequirements(client)
+      const aztecNetwork = aztecNetworkOf(await (await getNode()).getChainId(), ZKPASSPORT_AZTEC_NETWORK_OVERRIDE)
       const opened = await requestPassportProof(
         {
           domain: ZKPASSPORT_DOMAIN,
@@ -92,6 +93,7 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
           validitySeconds: requirements.validitySeconds,
           purpose: `Check you are eligible to vote in "${title}"`,
           aztecAddress: session.address.toString(),
+          aztecNetwork,
           expected: { circuitsVersion: requirements.circuitsVersion },
           onProof: (proof) => {
             void register(proof)
