@@ -11,6 +11,7 @@ import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
 import { AZTEC_NODE_URL, BOARD_ADDRESS, CRISP_SERVER_URL } from '../config'
 import { crispAztecProgramAbi, crispSignalAztecAbi } from './abi'
 import { publicClient } from './chain'
+import { nameNonErrorRejections } from './pxeErrors'
 import { unpackCircuitsVersion } from './zkpassport'
 
 /*
@@ -251,6 +252,7 @@ async function createSession(): Promise<AztecSession> {
   // one tab at a time may hold, so a second tab of the app could not create a session. An in-memory store per page.
   setEngineStep('Opening the wallet store')
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true, store: await openTmpStore(true) } })
+  nameNonErrorRejections(wallet)
   try {
     let stored: StoredAccount | undefined
     try {
