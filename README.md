@@ -130,7 +130,7 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 
 | Variable | Purpose |
 |---|---|
-| `VITE_BOARD_ADDRESS` | Deployed `CrispSignalAztec` (required). Sepolia testnet: `0x7c0C37ccb855Dccb00375627235cB459776d9A4B` (since 2026-12-04, on the Avail data-availability program), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network, so set `VITE_ZKPASSPORT_AZTEC_NETWORK=aztec_testnet` with it |
+| `VITE_BOARD_ADDRESS` | Deployed `CrispSignalAztec` (required). Sepolia testnet: `0x9a4cFc4df48328c5c7212C88984BD75D8281A869` (redeployed empty on 2026-12-10; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network, so set `VITE_ZKPASSPORT_AZTEC_NETWORK=aztec_testnet` with it |
 | `VITE_SEPOLIA_RPC_URL` | Ethereum reads |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
@@ -192,7 +192,7 @@ minute or more per transaction, and keep the tab open. So is registering.
 - The Aztec account and the slot keys live in the browser's `localStorage`: clearing it forfeits a
   registration. The poll page offers a backup download.
 - Masks are opt-in: they protect only as far as voters actually submit them.
-- The Sepolia CRISP deployment uses a mock compute verifier and mock data availability.
+- The Sepolia CRISP deployment uses a mock compute verifier; data availability is Avail Turing, bridged by VectorX.
 
 ## Current Sepolia deployment
 
@@ -203,6 +203,6 @@ fee token MockUSDC `0xE2e534F7Cb95777eD870CDCaCb80B1E9E2aD555B`, faucet `0x1B434
 
 | App | `CrispSignalAztec` | `CRISPAztecProgram` | Aztec CRISP contract |
 |---|---|---|---|
-| https://poll.theinterfold.com | [`0x7c0C37ccb855Dccb00375627235cB459776d9A4B`](https://sepolia.etherscan.io/address/0x7c0C37ccb855Dccb00375627235cB459776d9A4B) | [`0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986`](https://sepolia.etherscan.io/address/0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986) | `0x303cce3a1918fa9da88ce6ee49cd1a3b288c048a1e0254d19bfa3946d07de0bc` (Aztec testnet) |
+| https://poll.theinterfold.com | [`0x9a4cFc4df48328c5c7212C88984BD75D8281A869`](https://sepolia.etherscan.io/address/0x9a4cFc4df48328c5c7212C88984BD75D8281A869) | [`0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986`](https://sepolia.etherscan.io/address/0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986) | `0x303cce3a1918fa9da88ce6ee49cd1a3b288c048a1e0254d19bfa3946d07de0bc` (Aztec testnet) |
 
 The Aztec contract verifies ZKPassport circuits 0.23.0 (`zkpassport_version` `0x17 << 224`).

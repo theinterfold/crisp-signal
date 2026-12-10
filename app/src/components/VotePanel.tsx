@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Address } from 'viem'
+import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { exportSecrets, slotKeys } from '../lib/aztec'
@@ -181,9 +182,10 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
           ) : (
             <>
               <p className="muted small" style={{ marginBottom: 12 }}>
-                Scan with the ZKPassport app and tap your passport or ID card on your phone. The proof reveals only that
+                Scan with the ZKPassport app and tap your passport or ID card on your phone. The proof establishes that
                 you meet the rules and that this document has not registered for this poll before. It is bound to an Aztec
-                account this browser creates for you. No Ethereum wallet is needed.
+                account this browser creates for you. No Ethereum wallet is needed.{' '}
+                <Link to="/faq">Learn how your information is handled</Link>
               </p>
               <PassportStep poll={poll} title={title} onRegistered={() => refresh((n) => n + 1)} />
             </>
@@ -197,8 +199,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
         {voteReceipt && !changing && running?.kind !== 'vote' ? (
           <div className="stack" style={{ marginTop: 12, gap: 10 }}>
             <Notice tone="success">
-              Ballot cast {formatDate(Math.floor(voteReceipt.at / 1000))}. Nobody, including the committee, can see which
-              option you chose; only the final tally is decrypted.
+              Ballot cast {formatDate(Math.floor(voteReceipt.at / 1000))}. Your vote is secret. Not even an
+              individual member of the committee can decrypt it. Only the final tally is decrypted.
               <TxHash hash={voteReceipt.txHash} />
             </Notice>
             {phase === 'open' && (
@@ -250,8 +252,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             <p className="muted small">
               A mask is an empty encrypted ballot added to a verified voter's slot. Only verified voters can add one, and each voter's
               ballots and masks together are capped per poll. It never changes anyone's choice, but
-              on Aztec it looks exactly like a vote or a re-vote, so nobody can prove from the chain how, or whether, a
-              voter voted. Masking a random voter gives them cover; masking your own slot covers your own activity.
+              on Aztec it looks exactly like a vote or a re-vote, so nobody can reliably prove from the chain how a
+              voter ultimately voted. Masking a random voter gives them cover; masking your own slot covers your own activity.
             </p>
             {maskReceipt && running?.kind !== 'mask' && (
               <Notice tone="success">

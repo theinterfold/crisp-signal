@@ -17,8 +17,8 @@ export function PollsPage() {
           <span className="eyebrow">CRISP Signal</span>
           <h1 style={{ marginTop: 8 }}>Polls</h1>
           <p>
-            Secret-ballot signalling for verified people. Each eligible passport or national ID casts one encrypted
-            vote; only the final tally is ever decrypted.
+            Secret-ballot signalling with verified eligibility. Each eligible passport or national ID counts for one
+            encrypted vote; only the final tally is ever decrypted. <Link to="/about">How it works</Link>
           </p>
         </div>
         <Link to="/create" className="btn">

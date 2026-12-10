@@ -997,3 +997,13 @@ main {
   font-size: 15px;
   line-height: 1.65;
 }
+
+/* Sitewide testnet notice */
+
+.testnet-bar {
+  background: var(--warning-soft);
+  border-bottom: 1px solid var(--stroke);
+  color: var(--warning);
+  font-size: 13px;
+  padding: 8px 0;
+}

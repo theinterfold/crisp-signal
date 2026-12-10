@@ -21,7 +21,7 @@ const DAY = 86400
 /** Voting shorter than this leaves no time to prove and submit a ballot. */
 const MIN_DURATION = 5 * MINUTE
 /** What follows the close of voting before results: Aztec's epoch proof, the root's trip to Ethereum, the compute, the decryption. */
-const RESULT_DELAY = '1–2 hours'
+const RESULT_DELAY = '1–3 hours'
 /** Time between filling in the form and the transaction landing, kept free under the network's cap. */
 const SUBMIT_SLACK = 10 * MINUTE
 /** `CRISPRemoteProgram` caps the age rule here. */
@@ -307,8 +307,8 @@ export function CreatePollPage() {
           <span className="eyebrow">New poll</span>
           <h1 style={{ marginTop: 8 }}>Create a poll</h1>
           <p>
-            The question and options are published to IPFS. The Interfold assigns a ciphernode committee that holds the
-            decryption key; the ballots stay encrypted, and only the final tally is decrypted.
+            The question and options are published to IPFS. The Interfold assigns a ciphernode committee that generates a
+            shared encryption key; the ballots stay encrypted, and only the final tally is decrypted.
           </p>
         </div>
       </div>
@@ -367,7 +367,7 @@ export function CreatePollPage() {
             <h2>Who can vote</h2>
             <p className="muted small">
               Voters prove these facts about their passport or national ID with ZKPassport. The proof is checked on-chain and
-              admits each document once; it never reveals who the voter is. No Ethereum wallet is needed to vote.
+              admits each document once; it does not reveal the underlying identity document. No Ethereum wallet is needed to vote.
             </p>
             <div className="field">
               <label htmlFor="age">Minimum age</label>

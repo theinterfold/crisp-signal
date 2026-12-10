@@ -13,6 +13,11 @@ export function Layout() {
   const creating = useLocation().pathname === '/create'
   const page = (
     <>
+      <div className="testnet-bar" role="note">
+        <div className="container">
+          <strong>Testnet demo</strong> — For testing and evaluation only. Not intended for sensitive polling.
+        </div>
+      </div>
       <header className="header">
         <div className="container">
           <Link to="/" className="brand" aria-label="CRISP Signal home">
@@ -25,6 +30,7 @@ export function Layout() {
             </NavLink>
             <NavLink to="/create">Create poll</NavLink>
             <NavLink to="/about">How it works</NavLink>
+            <NavLink to="/faq">FAQ</NavLink>
           </nav>
           {creating && <ConnectButton />}
         </div>
@@ -39,7 +45,7 @@ export function Layout() {
           <span>
             Secret ballots by <a href="https://github.com/theinterfold/CRISP">CRISP</a> on{' '}
             <a href="https://theinterfold.com">the Interfold</a> and <a href="https://aztec.network">Aztec</a>. Eligibility by{' '}
-            <a href="https://zkpassport.id">ZKPassport</a>.
+            <a href="https://zkpassport.id">ZKPassport</a>. <a href="https://www.theinterfold.com/participate">Contact</a>
           </span>
           <span className="mono">
             {CHAIN.name} ·{' '}
