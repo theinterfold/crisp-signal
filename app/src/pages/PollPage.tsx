@@ -112,7 +112,7 @@ export function PollPage() {
           <Details poll={p} phase={phase} />
         </div>
 
-        <aside style={{ position: 'sticky', top: 24 }}>
+        <aside className="detail-aside">
           <section className="card">
             <div className="card-title">
               <h2>Vote</h2>
