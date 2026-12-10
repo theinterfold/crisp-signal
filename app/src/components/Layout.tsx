@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
+import { List, X } from '@phosphor-icons/react'
 import logo from '../assets/crisp-logo.svg?raw'
 import { BOARD_ADDRESS, CHAIN } from '../config'
 import { ExplorerLink } from './ExplorerLink'
@@ -10,7 +11,17 @@ const ConnectButton = lazy(() => import('./ConnectButton').then((m) => ({ defaul
 
 export function Layout() {
   // Only creating a poll (or claiming a failed poll's refund) uses a wallet: voters register and vote without one.
-  const creating = useLocation().pathname === '/create'
+  const { pathname } = useLocation()
+  const creating = pathname === '/create'
+  // The nav collapses into a menu on narrow screens; on wide ones the `open` state is inert.
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => setMenuOpen(false), [pathname])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [menuOpen])
   const page = (
     <>
       <div className="testnet-bar" role="note">
@@ -24,7 +35,7 @@ export function Layout() {
             <span className="brand-logo" dangerouslySetInnerHTML={{ __html: logo }} />
             <span className="brand-tag">Signal</span>
           </Link>
-          <nav className="nav">
+          <nav id="site-nav" className={menuOpen ? 'nav open' : 'nav'} aria-label="Main">
             <NavLink to="/" end>
               Polls
             </NavLink>
@@ -33,6 +44,16 @@ export function Layout() {
             <NavLink to="/faq">FAQ</NavLink>
           </nav>
           {creating && <ConnectButton />}
+          <button
+            type="button"
+            className="menu-btn"
+            aria-expanded={menuOpen}
+            aria-controls="site-nav"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X size={22} /> : <List size={22} />}
+          </button>
         </div>
       </header>
       <main>
@@ -42,12 +63,12 @@ export function Layout() {
       </main>
       <footer className="footer">
         <div className="container">
-          <span>
+          <span className="footer-copy">
             Secret ballots by <a href="https://github.com/theinterfold/CRISP">CRISP</a> on{' '}
             <a href="https://theinterfold.com">the Interfold</a> and <a href="https://aztec.network">Aztec</a>. Eligibility by{' '}
             <a href="https://zkpassport.id">ZKPassport</a>. <a href="https://www.theinterfold.com/participate">Contact</a>
           </span>
-          <span className="mono">
+          <span className="mono footer-board">
             {CHAIN.name} ·{' '}
             <ExplorerLink chain="l1" kind="address" id={BOARD_ADDRESS} label={`board ${BOARD_ADDRESS.slice(0, 8)}…`} />
           </span>
