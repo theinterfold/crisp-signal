@@ -94,7 +94,7 @@ export function PollsPage() {
               ))}
             </div>
             <label className="sort-select">
-              <span className="eyebrow">Sort</span>
+              <span className="sort-label">Sort</span>
               <select value={sort} onChange={(e) => update({ sort: parseSort(e.target.value) })}>
                 {SORTS.map((s) => (
                   <option key={s} value={s}>
