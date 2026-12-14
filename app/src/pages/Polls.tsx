@@ -37,6 +37,7 @@ export function PollsPage() {
   const shown = sortPolls(
     items.filter((item) => matchesFilter(item.phase, filter)),
     sort,
+    now,
   )
 
   // Defaults stay out of the URL; each change is a history entry, so Back undoes it.

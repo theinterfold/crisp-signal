@@ -40,6 +40,8 @@ export function useNow(boundaries: readonly number[], onBoundary?: () => void): 
       if (document.visibilityState === 'visible') advance()
     }
 
+    // Boundaries changed (e.g. polls finished loading): the time shown may be stale, so refresh it now.
+    setNow(last)
     schedule()
     document.addEventListener('visibilitychange', onVisible)
     return () => {

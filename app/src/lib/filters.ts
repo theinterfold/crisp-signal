@@ -51,8 +51,8 @@ type Item = { createdAt: number; closesAt: number }
 
 const isLive = (phase: Phase) => phase === 'open' || phase === 'preparing' || phase === 'scheduled'
 
-/** Newest first by creation; "closing soon" puts open and upcoming polls first, by closing time ascending, then the rest, latest closed first; "recently closed" is by closing time, latest first. */
-export function sortPolls<T extends Item>(items: readonly { poll: T; phase: Phase }[], sort: Sort) {
+/** Newest first by creation; "closing soon" puts open and upcoming polls first, by closing time ascending, then the rest, latest closed first; "recently closed" puts polls already closed first, latest closed first, then the rest by closing time ascending. */
+export function sortPolls<T extends Item>(items: readonly { poll: T; phase: Phase }[], sort: Sort, now: number) {
   const byNewest = (a: { poll: T }, b: { poll: T }) => b.poll.createdAt - a.poll.createdAt
   const copy = [...items]
   switch (sort) {
@@ -65,7 +65,13 @@ export function sortPolls<T extends Item>(items: readonly { poll: T; phase: Phas
         return d || byNewest(a, b)
       })
     case 'closed':
-      return copy.sort((a, b) => b.poll.closesAt - a.poll.closesAt || byNewest(a, b))
+      return copy.sort((a, b) => {
+        const ca = a.poll.closesAt <= now
+        const cb = b.poll.closesAt <= now
+        if (ca !== cb) return ca ? -1 : 1
+        const d = ca ? b.poll.closesAt - a.poll.closesAt : a.poll.closesAt - b.poll.closesAt
+        return d || byNewest(a, b)
+      })
     default:
       return copy.sort(byNewest)
   }
