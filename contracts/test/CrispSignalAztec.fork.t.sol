@@ -39,7 +39,7 @@ contract CrispSignalAztecForkTest is Test {
         program = vm.envOr("CRISP_AZTEC_PROGRAM", address(0));
         vm.skip(bytes(rpc).length == 0 || program == address(0));
         vm.createSelectFork(rpc);
-        board = new CrispSignalAztec(INTERFOLD, program);
+        board = new CrispSignalAztec(INTERFOLD, program, true);
         vm.prank(creator);
         FAUCET.faucet();
     }

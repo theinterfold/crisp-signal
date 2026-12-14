@@ -4,7 +4,7 @@ import { ZKPASSPORT_AZTEC_NETWORK, ZKPASSPORT_DOMAIN } from '../config'
 import { crispAztecProgramAbi } from '../lib/abi'
 import { getClient, getSession, loadRound, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
 import { errorMessage } from '../lib/format'
-import { useRulesCheck, type Poll } from '../lib/polls'
+import { boardAllowsMockDocuments, rulesOfAztecRound, useRulesCheck, type Poll } from '../lib/polls'
 import { registerSlot } from '../lib/vote'
 import { publicClient } from '../lib/chain'
 import { aztecNetworkOf, requestPassportProof, type PassportRequest, type ProofSummary } from '../lib/zkpassport'
@@ -30,7 +30,7 @@ const STATUS_TEXT: Record<Status, string> = {
  */
 export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title: string; onRegistered: () => void }) {
   const queryClient = useQueryClient()
-  const { rules } = poll
+  const { rules: announced } = poll
   const check = useRulesCheck(poll)
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState<string>()
@@ -93,6 +93,14 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       slotKeys.getOrCreate(poll.e3Id)
       const [session, client] = await Promise.all([getSession(), getClient()])
       const requirements = await loadZkPassportRequirements(client)
+      // Eligibility is what the round on Aztec holds (it enforces every registration): the ZKPassport request is made from it, and a
+      // poll whose round differs from what Ethereum announced, or asks for mock documents of a board that refuses them, is refused.
+      const round = await client.getRound(poll.e3Id)
+      if (!round) throw new Error('The round is not open on Aztec yet: the keeper has not relayed it from Ethereum. Try again in a few minutes.')
+      const rules = rulesOfAztecRound(announced, round)
+      if (rules.allowMockDocuments && !(await boardAllowsMockDocuments())) {
+        throw new Error('This poll accepts test documents, which this network does not allow. Do not register for this poll.')
+      }
       const aztecNetwork = aztecNetworkOf(ZKPASSPORT_AZTEC_NETWORK)
       const opened = await requestPassportProof(
         {

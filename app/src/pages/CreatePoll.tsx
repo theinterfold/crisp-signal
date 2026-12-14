@@ -4,7 +4,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccount, useReadContracts, useWriteContract } from 'wagmi'
 import { formatUnits, parseEventLogs, stringToHex, zeroAddress, type Address } from 'viem'
 import { Plus, Trash } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, CHAIN, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, INTERFOLD_ADDRESS, PARAM_SET } from '../config'
+import {
+  BOARD_ADDRESS,
+  CHAIN,
+  COMMITTEE_SIZES,
+  COMPUTE_PROVIDER_PARAMS,
+  cryptoConfigId,
+  FAUCET_ADDRESS,
+  FEE_TOKEN,
+  INTERFOLD_ADDRESS,
+  PARAM_SET,
+} from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
@@ -13,7 +23,7 @@ import { DurationInput } from '../components/DurationInput'
 import { loadPassportSdk } from '../lib/aztec'
 import { uploadMetadata } from '../lib/ipfs'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
-import { NationalityMode } from '../lib/polls'
+import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
 
 const MINUTE = 60
@@ -32,7 +42,8 @@ const MOCK_NATIONALITY = 'ZKR'
 const COMMITTEES = [
   { value: 0, label: 'Minimum', hint: 'Smallest committee, lowest fee.' },
   { value: 1, label: 'Micro', hint: 'More ciphernodes must collude to decrypt early.' },
-]
+  { value: 2, label: 'Small', hint: 'The production committee: 19 ciphernodes.' },
+].filter((c) => COMMITTEE_SIZES.includes(c.value))
 /** Covers the quote moving between the preview and the transaction (time passes, the window shrinks). */
 const FEE_SLACK_BPS = 200n
 
@@ -93,6 +104,10 @@ async function loadSetup(): Promise<Setup> {
     publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
     publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
   ])
+  // A pinned fee token is part of what the creator approves: never take another one from the Interfold.
+  if (FEE_TOKEN && feeToken.toLowerCase() !== FEE_TOKEN.toLowerCase()) {
+    throw new Error(`The Interfold charges in ${feeToken}, but this app expects ${FEE_TOKEN}.`)
+  }
   return {
     program,
     feeToken,
@@ -137,12 +152,15 @@ export function CreatePollPage() {
   const [options, setOptions] = useState(['Yes', 'No'])
   const [startDelay, setStartDelay] = useState(60 * MINUTE)
   const [duration, setDuration] = useState(DAY)
-  const [committeeSize, setCommitteeSize] = useState(0)
+  const [committeeSize, setCommitteeSize] = useState(COMMITTEES[0].value)
 
   const [minAge, setMinAge] = useState(18)
   const [nationalityMode, setNationalityMode] = useState<NationalityMode>(NationalityMode.None)
   const [countries, setCountries] = useState<string[]>([])
-  const [allowMockDocuments, setAllowMockDocuments] = useState(true)
+  // Offered (and on by default) only when the board says it accepts mock documents.
+  const boardAllowsMock = useBoardAllowsMockDocuments()
+  const [wantMockDocuments, setWantMockDocuments] = useState(true)
+  const allowMockDocuments = boardAllowsMock && wantMockDocuments
 
   const [step, setStep] = useState<Step>('idle')
   const [error, setError] = useState<string>()
@@ -205,6 +223,7 @@ export function CreatePollPage() {
   const insufficient = fee.data !== undefined && balance !== undefined && balance < fee.data
 
   async function faucet() {
+    if (!FAUCET_ADDRESS) return
     setError(undefined)
     try {
       const hash = await writeContractAsync({ address: FAUCET_ADDRESS, abi: faucetAbi, functionName: 'faucet' })
@@ -414,15 +433,17 @@ export function CreatePollPage() {
                 </>
               )}
             </div>
-            <label className="toggle">
-              <input type="checkbox" checked={allowMockDocuments} onChange={(e) => setAllowMockDocuments(e.target.checked)} />
-              <span>
-                <strong>Accept ZKPassport mock IDs</strong>
-                <span className="hint">
-                  For demos and testing only: anyone can generate mock documents. Mock IDs are 18+ and of nationality ZKR.
+            {boardAllowsMock && (
+              <label className="toggle">
+                <input type="checkbox" checked={wantMockDocuments} onChange={(e) => setWantMockDocuments(e.target.checked)} />
+                <span>
+                  <strong>Accept ZKPassport mock IDs</strong>
+                  <span className="hint">
+                    For demos and testing only: anyone can generate mock documents. Mock IDs are 18+ and of nationality ZKR.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
           </section>
         </div>
 
@@ -459,7 +480,7 @@ export function CreatePollPage() {
                   </button>
                 ))}
               </div>
-              <span className="hint">{COMMITTEES[committeeSize].hint}</span>
+              <span className="hint">{COMMITTEES.find((c) => c.value === committeeSize)?.hint}</span>
             </div>
           </section>
 
@@ -483,10 +504,15 @@ export function CreatePollPage() {
             )}
             {address && insufficient && (
               <Notice tone="warning">
-                Not enough {symbol} for the fee.{' '}
-                <button type="button" className="link-btn" onClick={faucet}>
-                  Get test tokens from the faucet
-                </button>
+                Not enough {symbol} for the fee.
+                {FAUCET_ADDRESS && (
+                  <>
+                    {' '}
+                    <button type="button" className="link-btn" onClick={faucet}>
+                      Get test tokens from the faucet
+                    </button>
+                  </>
+                )}
               </Notice>
             )}
             <hr className="divider" style={{ margin: '4px 0' }} />

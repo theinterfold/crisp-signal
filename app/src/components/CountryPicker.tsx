@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { X } from '@phosphor-icons/react'
+import { useBoardAllowsMockDocuments } from '../lib/polls'
 import { COUNTRIES, COUNTRY_NAME, COUNTRY_PRESETS } from '../lib/countries'
 
 /** `CRISPRemoteProgram` accepts at most this many alpha-3 codes. */
@@ -12,12 +13,14 @@ export const MAX_COUNTRIES = 200
 export const canonical = (codes: Iterable<string>) => [...new Set(codes)].sort()
 
 export function CountryPicker({ value, onChange }: { value: string[]; onChange: (codes: string[]) => void }) {
+  const allowMock = useBoardAllowsMockDocuments()
   const [search, setSearch] = useState('')
   const selected = useMemo(() => new Set(value), [value])
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return COUNTRIES.filter((c) => !selected.has(c.code) && (!q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q))
-  }, [search, selected])
+    // ZKR, the nationality of mock documents, is offered only where the board accepts mock documents.
+    return COUNTRIES.filter((c) => (allowMock || c.code !== 'ZKR') && !selected.has(c.code) && (!q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q))
+  }, [search, selected, allowMock])
 
   const add = (codes: string[]) => onChange(canonical([...value, ...codes]).slice(0, MAX_COUNTRIES))
   const remove = (code: string) => onChange(value.filter((c) => c !== code))

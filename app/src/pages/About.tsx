@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { IS_MAINNET } from '../config'
 
 const STEPS = [
   {
@@ -8,7 +9,7 @@ const STEPS = [
   },
   {
     title: 'Voters prove eligibility with ZKPassport',
-    body: "The ZKPassport app reads the passport or ID card chip and proves on the phone that its holder meets the rules: a minimum age and a nationality rule (only, or all but, a list of countries), if the poll sets them. The voter's browser proves the registration straight into the poll's contract on Aztec, paid by Aztec's sponsored fee contract, so there is no Ethereum wallet and no gas for voters. The poll learns a per-poll identifier for the document, so the same document cannot register twice.",
+    body: "The ZKPassport app reads the passport or ID card chip and proves on the phone that its holder meets the rules: a minimum age and a nationality rule (only, or all but, a list of countries), if the poll sets them. The voter's browser proves the registration straight into the poll's contract on Aztec, paid by a fee-sponsoring contract on Aztec, so there is no Ethereum wallet and no gas for voters. The poll learns a per-poll identifier for the document, so the same document cannot register twice.",
   },
   {
     title: 'Ballots are encrypted and proven in the browser',
@@ -27,9 +28,11 @@ const STEPS = [
 const LIMITS: ReactNode[] = [
   'Eligibility is per document: someone with two qualifying documents (for example a passport and an ID card) can register twice.',
   'Verification trusts ZKPassport\'s circuits and its certificate registry on Aztec, which ZKPassport administers.',
-  'This demo runs on Ethereum Sepolia and the Aztec testnet, with mock compute verification and non-production cryptographic parameters. It is not intended for sensitive polling or formal elections.',
+  IS_MAINNET
+    ? 'Polls are signals: nothing is executed on-chain, and the app is not intended for formal elections.'
+    : 'This demo runs on Ethereum Sepolia and the Aztec testnet, with mock compute verification and non-production cryptographic parameters. It is not intended for sensitive polling or formal elections.',
   'Your Aztec account and per-poll slot keys live in this browser: clearing its storage loses them, so download the backup the poll page offers.',
-  'Polls that accept mock IDs are open to anyone: use them for rehearsals only.',
+  ...(IS_MAINNET ? [] : ['Polls that accept mock IDs are open to anyone: use them for rehearsals only.']),
   'Masks are optional; their protection depends on their use.',
   'Aggregate results can reveal individual choices, particularly in small groups.',
   <>
