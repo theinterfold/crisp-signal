@@ -1,6 +1,8 @@
+import { isAddress } from 'viem'
+
 /**
- * Which network a build targets and what a mainnet build needs from its environment. Plain TypeScript with no imports: `vite.config.ts`
- * runs the same check, so a mainnet build with a value missing fails at build time instead of shipping an app that cannot work.
+ * Which network a build targets and what a mainnet build needs from its environment. `vite.config.ts` runs the same check, so a mainnet
+ * build with a value missing fails at build time instead of shipping an app that cannot work.
  */
 
 export type NetworkName = 'testnet' | 'mainnet'
@@ -26,7 +28,8 @@ export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: st
 ]
 
 function valid(kind: Kind, value: string): boolean {
-  if (kind === 'address') return /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0{40}$/.test(value)
+  // The check `config.ts` makes at runtime (mixed-case values must carry a valid checksum), so a value that passes here loads there.
+  if (kind === 'address') return isAddress(value) && !/^0x0{40}$/.test(value)
   if (kind === 'url') return /^https:\/\/[^\s/]+(\/\S*)?$/.test(value)
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(value)
 }

@@ -43,6 +43,9 @@ describe('mainnetEnvProblems', () => {
   it('rejects malformed values', () => {
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_BOARD_ADDRESS: '0x0000000000000000000000000000000000000000' })).toHaveLength(1)
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_BOARD_ADDRESS: '0x1234' })).toHaveLength(1)
+    // Mixed case with a wrong checksum: config.ts would throw when the app loads.
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_BOARD_ADDRESS: '0x9A4cFc4df48328c5c7212C88984BD75D8281A869' })).toHaveLength(1)
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_BOARD_ADDRESS: '0x9a4cfc4df48328c5c7212c88984bd75d8281a869' })).toEqual([])
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_CRISP_SERVER_URL: 'http://crisp.example.org' })).toHaveLength(1)
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_ZKPASSPORT_DOMAIN: 'https://poll.theinterfold.com' })).toHaveLength(1)
   })

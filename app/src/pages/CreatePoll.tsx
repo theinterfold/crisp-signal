@@ -42,7 +42,7 @@ const MOCK_NATIONALITY = 'ZKR'
 const COMMITTEES = [
   { value: 0, label: 'Minimum', hint: 'Smallest committee, lowest fee.' },
   { value: 1, label: 'Micro', hint: 'More ciphernodes must collude to decrypt early.' },
-  { value: 2, label: 'Small', hint: '19 ciphernodes; 9 of them are needed to decrypt, so a colluding minority cannot read ballots.' },
+  { value: 2, label: 'Small', hint: 'The production committee: 19 ciphernodes.' },
 ].filter((c) => COMMITTEE_SIZES.includes(c.value))
 /** Covers the quote moving between the preview and the transaction (time passes, the window shrinks). */
 const FEE_SLACK_BPS = 200n
