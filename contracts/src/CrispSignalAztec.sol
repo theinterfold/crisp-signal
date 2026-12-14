@@ -65,7 +65,8 @@ contract CrispSignalAztec {
     IInterfold public immutable INTERFOLD;
     address public immutable CRISP_PROGRAM;
     /// @notice Whether polls may accept ZKPassport mock documents, which anyone can generate. True on testnet
-    ///         boards only; a production board is deployed with false and can never create such a poll.
+    ///         boards only; a production board is deployed with false and can never create such a poll (the
+    ///         constructor refuses true on Ethereum mainnet).
     bool public immutable ALLOW_MOCK_DOCUMENTS;
 
     Poll[] internal _polls;
@@ -78,6 +79,7 @@ contract CrispSignalAztec {
     error InvalidConfiguration();
     error MissingMetadata();
     error MockDocumentsNotAllowed();
+    error MockDocumentsOnMainnet();
     error FeeAboveMax(uint256 fee, uint256 maxFee);
     error UnknownPoll(uint256 pollId);
     error NotCreator(address caller);
@@ -87,6 +89,8 @@ contract CrispSignalAztec {
             address(interfold).code.length == 0 || crispProgram.code.length == 0
                 || ICrispAztecProgram(crispProgram).interfold() != address(interfold)
         ) revert InvalidConfiguration();
+        // No board on Ethereum mainnet can ever accept mock documents, whatever it is deployed with.
+        if (allowMockDocuments && block.chainid == 1) revert MockDocumentsOnMainnet();
         INTERFOLD = interfold;
         CRISP_PROGRAM = crispProgram;
         ALLOW_MOCK_DOCUMENTS = allowMockDocuments;

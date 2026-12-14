@@ -104,7 +104,11 @@ checks the E3 each requests and the round the program opens.
 
 The board's third constructor argument, `allowMockDocuments`, is immutable and decides whether `createPoll` accepts a poll for
 ZKPassport mock documents (which anyone can generate). It is true on testnet boards and false on a production board, which then
-reverts with `MockDocumentsNotAllowed`, so a mock-document poll cannot exist on mainnet.
+reverts with `MockDocumentsNotAllowed`, so a mock-document poll cannot exist on mainnet; the constructor itself refuses `true`
+on chain id 1 (`MockDocumentsOnMainnet`), so no mainnet board can be deployed that allows them. The app reads `ALLOW_MOCK_DOCUMENTS()` from
+the board to decide whether the create page offers the option (the Sepolia board `0x9a4c…` predates the flag, has no such function and
+allows mocks). Registration takes a poll's eligibility from the round on Aztec (`get_round`), refusing a poll whose round differs from what
+Ethereum announced.
 
 Deploy (needs a funded key and the Aztec CRISP program of the network). The script picks the Interfold and the flag from the chain:
 Sepolia gets the Sepolia Interfold and `allowMockDocuments = true`, Ethereum mainnet gets the mainnet Interfold and `false`, any other chain
@@ -143,7 +147,7 @@ One build serves one network, chosen at build time by `VITE_NETWORK` (`src/confi
 | Aztec | testnet node, ZKPassport network `aztec_testnet` | mainnet node (`aztec-mainnet.drpc.org`), ZKPassport network `aztec` |
 | BFV parameters | insecure-64 (set 4) | secure-8192 (set 3), the small committee (19 ciphernodes), crypto config `0x41d2…c891` |
 | Fee | the Interfold's token, faucet on the create page | USDS, no faucet |
-| Mock documents | offered on the create page | never: no option, no wording, and the mainnet board refuses them |
+| Mock documents | offered on the create page when the board allows them | never: no option, no wording, and the mainnet board refuses them |
 | Notice bar | "Testnet demo" bar with a link to production | none; the footer links to the testnet |
 
 The testnet build needs no variable beyond `PINATA_JWT` (server side). A mainnet build needs the deployments that are not made yet, named

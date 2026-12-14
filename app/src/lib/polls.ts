@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { decodeAbiParameters, type Address } from 'viem'
-import { ALLOW_MOCK_DOCUMENTS, BOARD_ADDRESS, INTERFOLD_ADDRESS } from '../config'
+import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeAbiParameters, type Address } from 'viem'
+import { BOARD_ADDRESS, INTERFOLD_ADDRESS, IS_MAINNET } from '../config'
 import { crispAztecProgramAbi, crispSignalAztecAbi, E3Stage, interfoldAbi } from './abi'
 import { loadPassportSdk, loadRound, type RoundTxs } from './aztec'
 import { publicClient } from './chain'
@@ -52,6 +52,55 @@ export function decodeRules(customParams: `0x${string}`): { numOptions: number; 
   }
 }
 
+let boardMockRead: Promise<boolean> | undefined
+
+/**
+ * Whether the board accepts polls for ZKPassport mock documents: its immutable `ALLOW_MOCK_DOCUMENTS()`, the one source of truth for
+ * the create page (which offers the option) and for the checks of a poll. A board deployed before the flag existed (the Sepolia one)
+ * has no such function and allows them; on mainnet no board without the flag counts as allowing them.
+ */
+export function boardAllowsMockDocuments(): Promise<boolean> {
+  boardMockRead ??= publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'ALLOW_MOCK_DOCUMENTS' }).catch((error: unknown) => {
+    if (error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError || e instanceof ContractFunctionZeroDataError)) {
+      return !IS_MAINNET
+    }
+    boardMockRead = undefined
+    throw error
+  })
+  return boardMockRead
+}
+
+/** False until the board answers: the mock option is never shown on a guess. */
+export const useBoardAllowsMockDocuments = (): boolean =>
+  useQuery({ queryKey: ['board-allows-mock', BOARD_ADDRESS], queryFn: boardAllowsMockDocuments, staleTime: Infinity }).data ?? false
+
+/**
+ * What the round on Aztec says a poll's eligibility is (the contract stored it from the ROUND message of Ethereum), which is what
+ * enforces every registration: the rules registration asks ZKPassport for. They must be the ones Ethereum announced and the page
+ * shows; the lists of countries are only on Ethereum, and the commitment ties them to the Aztec round.
+ */
+export function rulesOfAztecRound(
+  announced: PollRules,
+  round: { minAge: bigint; allowMockDocuments: boolean; nationalityMode: number; nationalityCommitment: bigint },
+): PollRules {
+  const rules: PollRules = {
+    ...announced,
+    minAge: Number(round.minAge),
+    allowMockDocuments: round.allowMockDocuments,
+    nationalityMode: round.nationalityMode as NationalityMode,
+    nationalityCommitment: round.nationalityCommitment,
+  }
+  if (
+    rules.minAge !== announced.minAge ||
+    rules.allowMockDocuments !== announced.allowMockDocuments ||
+    rules.nationalityMode !== announced.nationalityMode ||
+    rules.nationalityCommitment !== announced.nationalityCommitment
+  ) {
+    throw new Error('The eligibility rules of this poll on Aztec differ from the ones announced on Ethereum. Do not register for this poll.')
+  }
+  return rules
+}
+
 /**
  * Whether a poll's nationality rule is what it says. The contract verifies proofs against a ZKPassport commitment to the country
  * list, which Ethereum cannot recompute: a creator could name a list and commit to another. So the app recomputes the commitment
@@ -59,8 +108,8 @@ export function decodeRules(customParams: `0x${string}`): { numOptions: number; 
  * (A wrong commitment can only make the poll unregistrable, but the page should say so before a voter proves anything.)
  */
 export async function checkRules(rules: PollRules): Promise<{ ok: true } | { ok: false; reason: string }> {
-  // The board of a network without mock documents cannot create such a poll; should one appear anyway, no voter registers for it.
-  if (rules.allowMockDocuments && !ALLOW_MOCK_DOCUMENTS) {
+  // A board that refuses mock documents cannot create such a poll; should one appear anyway, no voter registers for it.
+  if (rules.allowMockDocuments && !(await boardAllowsMockDocuments())) {
     return { ok: false, reason: 'The poll accepts test documents, which this network does not allow.' }
   }
   if (rules.nationalityMode === NationalityMode.None) {

@@ -375,6 +375,11 @@ export const crispSignalAztecAbi = [
   },
   {
     "type": "error",
+    "name": "MockDocumentsOnMainnet",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotCreator",
     "inputs": [
       {

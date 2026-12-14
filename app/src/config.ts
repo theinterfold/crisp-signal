@@ -5,8 +5,8 @@ import { mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } f
 /*
  * One build serves one network, chosen by `VITE_NETWORK` (`testnet`, the default, or `mainnet`):
  *   - testnet: Ethereum Sepolia + the Aztec testnet, poll-testnet.theinterfold.com. Mock ZKPassport documents allowed.
- *   - mainnet: Ethereum mainnet + Aztec mainnet, poll.theinterfold.com. Mock documents never: the board refuses them on chain, and
- *     the app does not offer them.
+ *   - mainnet: Ethereum mainnet + Aztec mainnet, poll.theinterfold.com. Mock documents never: the board refuses them on chain (and
+ *     the app offers them only where the board says it allows them, `ALLOW_MOCK_DOCUMENTS()`).
  * Every value that differs between the two lives in the table below; nothing else in the app names a network.
  */
 
@@ -59,8 +59,6 @@ type NetworkConfig = {
   feeToken: Address | undefined
   /** Testnet fee-token faucet; none on mainnet. */
   faucet: Address | undefined
-  /** Whether polls may accept ZKPassport mock (test) documents: the create page offers the option, the board must allow it. */
-  allowMockDocuments: boolean
   /** The other site, for the link between them. */
   sibling: { label: string; url: string }
 }
@@ -94,7 +92,6 @@ function testnet(): NetworkConfig {
     committeeSizes: [0, 1],
     feeToken: undefined,
     faucet: '0x1B4340A65BB669267BF5DE37385B139987C3F09c',
-    allowMockDocuments: true,
     sibling: { label: 'Go to production', url: 'https://poll.theinterfold.com' },
   }
 }
@@ -124,7 +121,6 @@ function mainnetConfig(): NetworkConfig {
     // USDS.
     feeToken: '0xdC035D45d973E3EC169d2276DDab16f1e407384F',
     faucet: undefined,
-    allowMockDocuments: false,
     sibling: { label: 'Try the testnet', url: 'https://poll-testnet.theinterfold.com' },
   }
 }
@@ -146,7 +142,6 @@ export const FAUCET_ADDRESS = NETWORK.faucet
 export const FEE_TOKEN = NETWORK.feeToken
 export const PARAM_SET = NETWORK.paramSet
 export const COMMITTEE_SIZES = NETWORK.committeeSizes
-export const ALLOW_MOCK_DOCUMENTS = NETWORK.allowMockDocuments
 export const SIBLING_SITE = NETWORK.sibling
 
 /** IPFS reads go through this gateway (the same on both networks: polls' metadata is pinned the same way). */

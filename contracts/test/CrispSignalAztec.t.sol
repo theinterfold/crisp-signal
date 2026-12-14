@@ -175,6 +175,18 @@ contract CrispSignalAztecTest is Test {
         assertFalse(allowMock);
     }
 
+    function test_constructor_refusesMockDocumentsOnMainnet() public {
+        IInterfold i = IInterfold(address(interfold));
+        vm.chainId(1);
+        vm.expectRevert(CrispSignalAztec.MockDocumentsOnMainnet.selector);
+        new CrispSignalAztec(i, address(interfold), true);
+        // A board without mock documents is fine there, and elsewhere either setting is.
+        CrispSignalAztec production = new CrispSignalAztec(i, address(interfold), false);
+        assertFalse(production.ALLOW_MOCK_DOCUMENTS());
+        vm.chainId(11155111);
+        assertTrue(new CrispSignalAztec(i, address(interfold), true).ALLOW_MOCK_DOCUMENTS());
+    }
+
     function test_getPolls_pagesNewestFirst() public {
         vm.startPrank(creator);
         token.approve(address(board), type(uint256).max);

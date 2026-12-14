@@ -5,7 +5,6 @@ import { useAccount, useReadContracts, useWriteContract } from 'wagmi'
 import { formatUnits, parseEventLogs, stringToHex, zeroAddress, type Address } from 'viem'
 import { Plus, Trash } from '@phosphor-icons/react'
 import {
-  ALLOW_MOCK_DOCUMENTS,
   BOARD_ADDRESS,
   CHAIN,
   COMMITTEE_SIZES,
@@ -24,7 +23,7 @@ import { DurationInput } from '../components/DurationInput'
 import { loadPassportSdk } from '../lib/aztec'
 import { uploadMetadata } from '../lib/ipfs'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
-import { NationalityMode } from '../lib/polls'
+import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
 
 const MINUTE = 60
@@ -158,7 +157,10 @@ export function CreatePollPage() {
   const [minAge, setMinAge] = useState(18)
   const [nationalityMode, setNationalityMode] = useState<NationalityMode>(NationalityMode.None)
   const [countries, setCountries] = useState<string[]>([])
-  const [allowMockDocuments, setAllowMockDocuments] = useState(ALLOW_MOCK_DOCUMENTS)
+  // Offered (and on by default) only when the board says it accepts mock documents.
+  const boardAllowsMock = useBoardAllowsMockDocuments()
+  const [wantMockDocuments, setWantMockDocuments] = useState(true)
+  const allowMockDocuments = boardAllowsMock && wantMockDocuments
 
   const [step, setStep] = useState<Step>('idle')
   const [error, setError] = useState<string>()
@@ -198,7 +200,7 @@ export function CreatePollPage() {
   if (nationalityMode !== NationalityMode.None && countries.length === 0) {
     problems.push('Pick at least one country, or allow any nationality.')
   }
-  if (ALLOW_MOCK_DOCUMENTS && nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
+  if (nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
     problems.push('Mock IDs carry the nationality ZKR: add "Zero Knowledge Republic" to the list, or turn off mock IDs.')
   }
   if (setup && setup.computeWindow < setup.remoteFinalityWindow) {
@@ -288,8 +290,7 @@ export function CreatePollPage() {
         computeProviderParams: stringToHex(COMPUTE_PROVIDER_PARAMS),
         expectedCryptoConfigId: cryptoConfigId(PARAM_SET, committeeSize),
         minAge: BigInt(minAge),
-        // Never true on a network whose board refuses mock documents.
-        allowMockDocuments: ALLOW_MOCK_DOCUMENTS && allowMockDocuments,
+        allowMockDocuments,
         nationalityMode,
         countries: ruleCountries,
         nationalityCommitment,
@@ -432,9 +433,9 @@ export function CreatePollPage() {
                 </>
               )}
             </div>
-            {ALLOW_MOCK_DOCUMENTS && (
+            {boardAllowsMock && (
               <label className="toggle">
-                <input type="checkbox" checked={allowMockDocuments} onChange={(e) => setAllowMockDocuments(e.target.checked)} />
+                <input type="checkbox" checked={wantMockDocuments} onChange={(e) => setWantMockDocuments(e.target.checked)} />
                 <span>
                   <strong>Accept ZKPassport mock IDs</strong>
                   <span className="hint">
