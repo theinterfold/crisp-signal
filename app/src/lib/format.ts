@@ -1,6 +1,7 @@
 import { BaseError, UserRejectedRequestError } from 'viem'
 import { COUNTRY_NAME } from './countries'
-import { NationalityMode, type Phase, type PollRules } from './polls'
+import type { Phase } from './phase'
+import { NationalityMode, type PollRules } from './polls'
 
 export const OPTION_COLORS = ['#3a5e3c', '#a84932', '#7a7d77', '#355a8a', '#8a6a40', '#5a4a8a', '#2f7a6a', '#9a7a30', '#4a6f7a', '#7a4a5e']
 
@@ -13,6 +14,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   final: 'Final',
   failed: 'Failed',
   stalled: 'Did not open',
+  'no-ballots': 'No ballots',
 }
 
 export const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`

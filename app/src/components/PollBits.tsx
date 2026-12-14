@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Info, WarningCircle, CheckCircle } from '@phosphor-icons/react'
 import { OPTION_COLORS, PHASE_LABEL } from '../lib/format'
-import type { Phase } from '../lib/polls'
+import type { Phase } from '../lib/phase'
 
 export function PhaseBadge({ phase }: { phase: Phase }) {
   return (

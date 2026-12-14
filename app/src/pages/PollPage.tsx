@@ -6,7 +6,8 @@ import { BOARD_ADDRESS } from '../config'
 import { countryNames, eligibilityChips, errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
-import { NationalityMode, phaseOf, usePoll, useRulesCheck, type Phase, type Poll } from '../lib/polls'
+import { phaseOf, type Phase } from '../lib/phase'
+import { NationalityMode, usePoll, useRulesCheck, type Poll } from '../lib/polls'
 import { Notice, PhaseBadge, Results } from '../components/PollBits'
 import { ResultStatus } from '../components/ResultStatus'
 import { VotePanel } from '../components/VotePanel'
@@ -95,6 +96,13 @@ export function PollPage() {
             </div>
             {p.tally ? (
               <Results options={options} tally={p.tally} />
+            ) : phase === 'no-ballots' ? (
+              <>
+                <p className="muted small" style={{ marginBottom: 14 }}>
+                  No ballots were cast in this poll, so there is nothing to tally or decrypt.
+                </p>
+                <ResultStatus poll={p} now={now} noBallots />
+              </>
             ) : phase === 'tallying' || phase === 'decrypting' ? (
               <>
                 <p className="muted small" style={{ marginBottom: 14 }}>
@@ -264,7 +272,7 @@ function Details({ poll, phase }: { poll: Poll; phase: Phase }) {
               </dd>
             </>
           )}
-          {phase === 'tallying' && !poll.rootSubmitted && (
+          {(phase === 'tallying' || phase === 'no-ballots') && !poll.rootSubmitted && (
             <>
               <dt>Input root on Ethereum</dt>
               <dd>after the Aztec epoch proof (about 1–2 hours after the close, an estimate)</dd>

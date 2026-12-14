@@ -6,7 +6,8 @@ import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { exportSecrets, slotKeys } from '../lib/aztec'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
-import type { Phase, Poll } from '../lib/polls'
+import type { Phase } from '../lib/phase'
+import type { Poll } from '../lib/polls'
 import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
 import { ExplorerLink } from './ExplorerLink'
 import { PassportStep } from './PassportStep'
@@ -111,7 +112,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
   const isRegistered = Boolean(slot) && members.some((member) => member.toLowerCase() === slot!.toLowerCase())
 
   const busy = running !== undefined
-  const closed = ['tallying', 'decrypting', 'final', 'failed', 'stalled'].includes(phase)
+  const closed = ['tallying', 'decrypting', 'final', 'failed', 'stalled', 'no-ballots'].includes(phase)
 
   async function submit(kind: InputKind, target: Address, ballot: BallotKind) {
     setError(undefined)
