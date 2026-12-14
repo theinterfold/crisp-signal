@@ -6,7 +6,7 @@ import { sign } from 'viem/accounts'
 import { CHAIN, CRISP_SERVER_URL, INTERFOLD_ADDRESS, RPC_URL } from '../config'
 import { interfoldAbi } from './abi'
 import { getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys } from './aztec'
-import { ensureCircuits } from './circuits'
+import { ensureCircuits, releaseBallotProver } from './circuits'
 import { publicClient } from './chain'
 import { warmUp } from './warmup'
 
@@ -135,7 +135,10 @@ async function isSignedBy(digest: Hex, compact: Hex, signer: Address): Promise<b
 }
 
 type BuildCastArgs = {
+  client: CrispAztec
   e3Id: bigint
+  /** The poll's BFV parameter set: it names the circuits the ballot is proved with (`ensureCircuits`). */
+  paramSet: number
   slot: Address
   credits: bigint
   numOptions: number
@@ -149,6 +152,21 @@ type BuildCastArgs = {
   /** Omit for a mask. */
   vote?: { option: number; signer: Hex }
   onProgress: (progress: VoteProgress) => void
+}
+
+/**
+ * `cast` accepts only proofs whose verification keys hash to the two values the contract was deployed with, one pair per BFV preset
+ * (`Config.{encryption,crisp}_vk_hash`). A poll whose preset does not match its Aztec deployment is found here, with the proofs just made,
+ * not after staging (which spends a pass) and the transaction.
+ */
+async function assertDeployedForPreset(client: CrispAztec, proofs: { encryption: { vkHash: string }; crisp: { vkHash: string } }) {
+  const { result } = await client.contract.methods.get_config().simulate({ from: client.session.address })
+  const deployed = result as { encryption_vk_hash: bigint | string; crisp_vk_hash: bigint | string }
+  if (BigInt(deployed.encryption_vk_hash) !== BigInt(proofs.encryption.vkHash) || BigInt(deployed.crisp_vk_hash) !== BigInt(proofs.crisp.vkHash)) {
+    throw new Error(
+      "The circuits this poll's parameter set is proved with are not the ones its Aztec contract was deployed for, so the contract would reject the ballot. Nothing was staged or sent.",
+    )
+  }
 }
 
 /**
@@ -191,9 +209,16 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
       args.onProgress({ step: 'proving', detail: proving, proofStage: stage, proofIndex: index, proofTotal: total }),
   }
   args.onProgress({ step: 'proving', detail: proving })
-  const result = args.vote
-    ? await finishBallotBaseProofs(prepared, digest, await sign({ hash: digest, privateKey: args.vote.signer, to: 'hex' }), options)
-    : await finishMaskBaseProofs(prepared, digest, options)
+  let result
+  try {
+    result = args.vote
+      ? await finishBallotBaseProofs(prepared, digest, await sign({ hash: digest, privateKey: args.vote.signer, to: 'hex' }), options)
+      : await finishMaskBaseProofs(prepared, digest, options)
+  } finally {
+    // Before the staging pass and the transaction proof make their own WASM instances (see `releaseBallotProver`).
+    await releaseBallotProver(args.paramSet)
+  }
+  await assertDeployedForPreset(args.client, result)
 
   const pi = result.crisp.publicInputs.map((value) => BigInt(value))
   if (pi.length !== 10) throw new Error(`The ballot proof has ${pi.length} public inputs, expected 10`)
@@ -346,6 +371,8 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, onProgress 
   const head = await resolveHead(client, e3Id, slot)
 
   const args = await buildCast({
+    client,
+    paramSet: e3.paramSet,
     e3Id,
     slot,
     credits: round.credits,

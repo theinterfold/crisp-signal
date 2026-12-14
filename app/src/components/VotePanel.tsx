@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { exportSecrets, slotKeys } from '../lib/aztec'
+import { ballotBlocker } from '../lib/circuits'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import type { Poll } from '../lib/polls'
@@ -112,6 +113,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
   const isRegistered = Boolean(slot) && members.some((member) => member.toLowerCase() === slot!.toLowerCase())
 
   const busy = running !== undefined
+  // Why a ballot of this poll's parameter set cannot be proved in this browser (no circuits, or too little memory for the secure set).
+  const blocker = ballotBlocker(poll.paramSet)
   const closed = ['tallying', 'decrypting', 'final', 'failed', 'stalled', 'no-ballots'].includes(phase)
 
   async function submit(kind: InputKind, target: Address, ballot: BallotKind) {
@@ -180,6 +183,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
         {poll.aztec && !isRegistered &&
           (closed ? (
             <p className="muted small">Voting has closed.</p>
+          ) : blocker ? (
+            <Notice tone="warning">{blocker}</Notice>
           ) : (
             <>
               <p className="muted small" style={{ marginBottom: 12 }}>
@@ -216,7 +221,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
               <button
                 key={i}
                 className={`choice ${choice === i ? 'selected' : ''}`}
-                disabled={!isRegistered || phase !== 'open' || busy}
+                disabled={!isRegistered || phase !== 'open' || busy || Boolean(blocker)}
                 onClick={() => setChoice(i)}
               >
                 <span className="radio" />
@@ -226,12 +231,13 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             ))}
             {phase === 'preparing' && <Notice>The committee is still generating this poll's key, or the keeper has not yet relayed it to Aztec. Voting opens once it is there.</Notice>}
             {phase === 'scheduled' && <Notice>Voting opens {formatDate(poll.opensAt)}.</Notice>}
-            {phase === 'open' && !isRegistered && <Notice>Verify your ID first; then choose an option.</Notice>}
+            {phase === 'open' && !isRegistered && !blocker && <Notice>Verify your ID first; then choose an option.</Notice>}
+            {phase === 'open' && isRegistered && blocker && <Notice tone="warning">{blocker}</Notice>}
             {running?.kind === 'vote' && <Progress kind="vote" progress={running.progress} />}
             {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
             <button
               className="btn brand block"
-              disabled={choice === undefined || !isRegistered || phase !== 'open' || busy}
+              disabled={choice === undefined || !isRegistered || phase !== 'open' || busy || Boolean(blocker)}
               onClick={vote}
             >
               {running?.kind === 'vote' ? 'Casting ballot…' : 'Encrypt and cast vote'}
@@ -265,10 +271,10 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             {running?.kind === 'mask' && <Progress kind="mask" progress={running.progress} />}
             {error?.kind === 'mask' && <Notice tone="error">{error.message}</Notice>}
             <div className="row">
-              <button className="btn secondary sm" disabled={busy || !isRegistered || members.length === 0} onClick={() => mask('random')}>
+              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(blocker) || members.length === 0} onClick={() => mask('random')}>
                 Mask a random voter
               </button>
-              <button className="btn secondary sm" disabled={busy || !isRegistered} onClick={() => mask('self')}>
+              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(blocker)} onClick={() => mask('self')}>
                 Mask my own slot
               </button>
             </div>
