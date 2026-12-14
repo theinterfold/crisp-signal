@@ -1,6 +1,6 @@
 import { ConnectKitProvider } from 'connectkit'
 import type { ReactNode } from 'react'
-import { custom, http } from 'viem'
+import { custom, http, type Chain } from 'viem'
 import { mainnet } from 'viem/chains'
 import { createConfig, WagmiProvider } from 'wagmi'
 import { injected, walletConnect } from 'wagmi/connectors'
@@ -13,21 +13,24 @@ import { CHAIN, RPC_URL, WALLETCONNECT_PROJECT_ID } from '../config'
 
 // ConnectKit resolves ENS names on mainnet, and when mainnet is missing from the config it builds its
 // own client on viem's default public RPC. Listing mainnet with a transport that never calls out
-// keeps every request on our RPC; ENS names are simply not shown. (Same as the CRISP client.)
+// keeps every request on our RPC; ENS names are simply not shown. (Same as the CRISP client.) On the mainnet build, mainnet is the
+// app's own chain and keeps its RPC.
 const noMainnetRpc = custom({
   request: async () => {
     throw new Error('mainnet RPC disabled (ENS lookups suppressed)')
   },
 })
 
+const chains: readonly [Chain, ...Chain[]] = CHAIN.id === mainnet.id ? [CHAIN] : [CHAIN, mainnet]
+
 const wagmiConfig = createConfig({
-  chains: [CHAIN, mainnet],
+  chains,
   connectors: [
     injected(),
     // ConnectKit draws the QR code itself.
     ...(WALLETCONNECT_PROJECT_ID ? [walletConnect({ projectId: WALLETCONNECT_PROJECT_ID, showQrModal: false })] : []),
   ],
-  transports: { [CHAIN.id]: http(RPC_URL), [mainnet.id]: noMainnetRpc },
+  transports: { [mainnet.id]: noMainnetRpc, [CHAIN.id]: http(RPC_URL) },
 })
 
 // The wallet modal in the app's own type, colours and corners.

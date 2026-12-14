@@ -1,6 +1,8 @@
 # CRISP Signal
 
-A demo signalling app for institutions on the running Sepolia and Aztec testnets. Organisers create
+A signalling app for institutions, built for two networks: a testnet demo on Sepolia and the Aztec testnet
+([poll-testnet.theinterfold.com](https://poll-testnet.theinterfold.com)) and production on Ethereum mainnet and Aztec mainnet
+([poll.theinterfold.com](https://poll.theinterfold.com)); see [Two sites, two builds](#two-sites-two-builds). Organisers create
 polls on Ethereum; voters prove eligibility with [ZKPassport](https://zkpassport.id) (one passport or
 national ID card, one vote) and cast secret ballots on Aztec through
 [CRISP](https://github.com/theinterfold/CRISP) on the Interfold. Only the final tally is ever
@@ -100,7 +102,13 @@ CRISP_AZTEC_PROGRAM=0x... forge test                        # + Sepolia fork tes
 The fork test creates polls (with and without a nationality rule) through the board on a Sepolia fork and
 checks the E3 each requests and the round the program opens.
 
-Deploy (needs a funded Sepolia key and the Aztec CRISP program from crisp-aztec's Sepolia deployment):
+The board's third constructor argument, `allowMockDocuments`, is immutable and decides whether `createPoll` accepts a poll for
+ZKPassport mock documents (which anyone can generate). It is true on testnet boards and false on a production board, which then
+reverts with `MockDocumentsNotAllowed`, so a mock-document poll cannot exist on mainnet.
+
+Deploy (needs a funded key and the Aztec CRISP program of the network). The script picks the Interfold and the flag from the chain:
+Sepolia gets the Sepolia Interfold and `allowMockDocuments = true`, Ethereum mainnet gets the mainnet Interfold and `false`, any other chain
+is refused.
 
 ```sh
 CRISP_AZTEC_PROGRAM=0x... \
@@ -119,10 +127,38 @@ After changing the contracts, regenerate the app's ABI from `contracts/out` into
 ```sh
 cd app
 npm install             # @crisp-e3/sdk and @crisp-e3/aztec 0.29.0 from npm
-cp .env.example .env    # set VITE_BOARD_ADDRESS and PINATA_JWT
+cp .env.example .env    # set PINATA_JWT; the testnet defaults are today's testnet deployment
 npm run dev             # http://localhost:5180
 npm run build
 ```
+
+### Two sites, two builds
+
+One build serves one network, chosen at build time by `VITE_NETWORK` (`src/config.ts` holds every value that differs):
+
+| | `VITE_NETWORK=testnet` (default) | `VITE_NETWORK=mainnet` |
+|---|---|---|
+| Site | poll-testnet.theinterfold.com (Vercel project `crisp-signal-testnet`) | poll.theinterfold.com (Vercel project `crisp-signal`, once mainnet is ready) |
+| Ethereum | Sepolia, Interfold `0x5611…FDDB`, board `0x9a4c…A869` | mainnet, Interfold `0x28cF…c715`, the mainnet board |
+| Aztec | testnet node, ZKPassport network `aztec_testnet` | mainnet node (`aztec-mainnet.drpc.org`), ZKPassport network `aztec` |
+| BFV parameters | insecure-64 (set 4) | secure-8192 (set 3), the small committee (19 ciphernodes), crypto config `0x41d2…c891` |
+| Fee | the Interfold's token, faucet on the create page | USDS, no faucet |
+| Mock documents | offered on the create page | never: no option, no wording, and the mainnet board refuses them |
+| Notice bar | "Testnet demo" bar with a link to production | none; the footer links to the testnet |
+
+The testnet build needs no variable beyond `PINATA_JWT` (server side). A mainnet build needs the deployments that are not made yet, named
+`VITE_MAINNET_*` so a testnet `.env` can never leak into it, and **fails at build time** listing every one that is missing:
+
+```
+$ VITE_NETWORK=mainnet npm run build
+Error: VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incomplete:
+  - VITE_MAINNET_BOARD_ADDRESS is not set: it is the CrispSignalAztec board deployed on Ethereum mainnet (...).
+  - VITE_MAINNET_CRISP_SERVER_URL is not set: it is the CRISP server in Aztec mode that serves mainnet rounds.
+  - VITE_MAINNET_ZKPASSPORT_DOMAIN is not set: it is the domain the mainnet CrispAztec contract on Aztec was deployed with (...).
+```
+
+On Vercel, the production site's project sets `VITE_NETWORK=mainnet` and the `VITE_MAINNET_*` variables; the testnet project sets
+`VITE_NETWORK=testnet` (with the unprefixed testnet variables below).
 
 The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.29.0 from npm. The ZKPassport round client (`CrispAztec`,
 `nationalityCommitment`) comes from the `@crisp-e3/aztec/passport` entry; `package.json` overrides `@crisp-e3/sdk` so
@@ -130,13 +166,15 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 
 | Variable | Purpose |
 |---|---|
-| `VITE_BOARD_ADDRESS` | Deployed `CrispSignalAztec` (required). Sepolia testnet: `0x9a4cFc4df48328c5c7212C88984BD75D8281A869` (redeployed empty on 2026-12-10; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network, so set `VITE_ZKPASSPORT_AZTEC_NETWORK=aztec_testnet` with it |
-| `VITE_SEPOLIA_RPC_URL` | Ethereum reads |
+| `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
+| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_RPC_URL` (default publicnode), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
+| `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x9a4cFc4df48328c5c7212C88984BD75D8281A869` (redeployed empty on 2026-12-10; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
+| `VITE_SEPOLIA_RPC_URL` | Testnet build: Ethereum reads |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
 | `VITE_AZTEC_EXPLORER_URL` | Block explorer Aztec transactions and contracts link to (default `https://testnet.aztecscan.xyz`, Aztec-Scan's testnet instance: `/tx-effects/<hash>`, `/contracts/instances/<address>`) |
 | `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll.theinterfold.com`) |
-| `VITE_ZKPASSPORT_AZTEC_NETWORK` | optional: `aztec_testnet` or `aztec`. Unset (default), the proof is bound to the voter's account only. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
+| `VITE_ZKPASSPORT_AZTEC_NETWORK` | testnet build, optional: `aztec_testnet` (default) or `aztec`. The proof is bound to the voter's account and this network. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
 | `VITE_IPFS_GATEWAY` | Reads poll metadata |
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional: adds WalletConnect to the wallet modal (poll creators only) |
@@ -188,7 +226,7 @@ minute or more per transaction, and keep the tab open. So is registering.
 - Registration needs a ZKPassport app whose proofs are made with Aztec 6's prover (bb 6), at the circuits release the contract
   verifies (see `circuitsVersion` in the deployment).
 - Verification trusts ZKPassport's circuits and its certificate registry on Aztec, which ZKPassport administers.
-- Polls that accept mock IDs (dev mode) are open to anyone.
+- Polls that accept mock IDs (dev mode) are open to anyone. Only the testnet board can create them.
 - The Aztec account and the slot keys live in the browser's `localStorage`: clearing it forfeits a
   registration. The poll page offers a backup download.
 - Masks are opt-in: they protect only as far as voters actually submit them.

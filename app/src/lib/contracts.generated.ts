@@ -13,9 +13,27 @@ export const crispSignalAztecAbi = [
         "name": "crispProgram",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "allowMockDocuments",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "ALLOW_MOCK_DOCUMENTS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -348,6 +366,11 @@ export const crispSignalAztecAbi = [
   {
     "type": "error",
     "name": "MissingMetadata",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MockDocumentsNotAllowed",
     "inputs": []
   },
   {

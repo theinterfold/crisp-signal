@@ -4,6 +4,7 @@ import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import { mainnetEnvError, mainnetEnvProblems, parseNetwork } from './src/networkEnv'
 
 // bb.js proves with SharedArrayBuffer, which browsers only expose to cross-origin isolated pages.
 // Production hosting must send the same two headers.
@@ -64,6 +65,22 @@ function apiFunctions(): Plugin {
   }
 }
 
+/**
+ * A mainnet build (`VITE_NETWORK=mainnet`) needs values of a deployment that may not exist yet (the board, the CRISP server, the
+ * ZKPassport domain): fail the build, naming each one, rather than ship an app that throws when it opens.
+ */
+function requireNetworkEnv(): Plugin {
+  return {
+    name: 'crisp-signal-network-env',
+    config(_, { mode }) {
+      const env = loadEnv(mode, process.cwd(), 'VITE_')
+      if (parseNetwork(env.VITE_NETWORK) !== 'mainnet') return
+      const problems = mainnetEnvProblems(env)
+      if (problems.length > 0) throw mainnetEnvError(problems)
+    },
+  }
+}
+
 export default defineConfig({
   define: { global: 'globalThis' },
   optimizeDeps: {
@@ -86,7 +103,7 @@ export default defineConfig({
   worker: { format: 'es' },
   // esnext keeps top-level await native; the SDK's wasm loaders rely on it.
   build: { target: 'esnext' },
-  plugins: [react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
+  plugins: [requireNetworkEnv(), react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
   server: { port: 5180, headers: isolation },
   preview: { port: 5180, headers: isolation },
 })

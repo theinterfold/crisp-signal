@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { X } from '@phosphor-icons/react'
+import { ALLOW_MOCK_DOCUMENTS } from '../config'
 import { COUNTRIES, COUNTRY_NAME, COUNTRY_PRESETS } from '../lib/countries'
 
 /** `CRISPRemoteProgram` accepts at most this many alpha-3 codes. */
@@ -16,7 +17,8 @@ export function CountryPicker({ value, onChange }: { value: string[]; onChange: 
   const selected = useMemo(() => new Set(value), [value])
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return COUNTRIES.filter((c) => !selected.has(c.code) && (!q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q))
+    // ZKR, the nationality of mock documents, is offered only where mock documents are.
+    return COUNTRIES.filter((c) => (ALLOW_MOCK_DOCUMENTS || c.code !== 'ZKR') && !selected.has(c.code) && (!q || c.name.toLowerCase().includes(q) || c.code.toLowerCase() === q))
   }, [search, selected])
 
   const add = (codes: string[]) => onChange(canonical([...value, ...codes]).slice(0, MAX_COUNTRIES))

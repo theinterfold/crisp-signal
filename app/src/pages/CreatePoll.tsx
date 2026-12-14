@@ -4,7 +4,18 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccount, useReadContracts, useWriteContract } from 'wagmi'
 import { formatUnits, parseEventLogs, stringToHex, zeroAddress, type Address } from 'viem'
 import { Plus, Trash } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, CHAIN, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, INTERFOLD_ADDRESS, PARAM_SET } from '../config'
+import {
+  ALLOW_MOCK_DOCUMENTS,
+  BOARD_ADDRESS,
+  CHAIN,
+  COMMITTEE_SIZES,
+  COMPUTE_PROVIDER_PARAMS,
+  cryptoConfigId,
+  FAUCET_ADDRESS,
+  FEE_TOKEN,
+  INTERFOLD_ADDRESS,
+  PARAM_SET,
+} from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
@@ -32,7 +43,8 @@ const MOCK_NATIONALITY = 'ZKR'
 const COMMITTEES = [
   { value: 0, label: 'Minimum', hint: 'Smallest committee, lowest fee.' },
   { value: 1, label: 'Micro', hint: 'More ciphernodes must collude to decrypt early.' },
-]
+  { value: 2, label: 'Small', hint: '19 ciphernodes; 9 of them are needed to decrypt, so a colluding minority cannot read ballots.' },
+].filter((c) => COMMITTEE_SIZES.includes(c.value))
 /** Covers the quote moving between the preview and the transaction (time passes, the window shrinks). */
 const FEE_SLACK_BPS = 200n
 
@@ -93,6 +105,10 @@ async function loadSetup(): Promise<Setup> {
     publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
     publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
   ])
+  // A pinned fee token is part of what the creator approves: never take another one from the Interfold.
+  if (FEE_TOKEN && feeToken.toLowerCase() !== FEE_TOKEN.toLowerCase()) {
+    throw new Error(`The Interfold charges in ${feeToken}, but this app expects ${FEE_TOKEN}.`)
+  }
   return {
     program,
     feeToken,
@@ -137,12 +153,12 @@ export function CreatePollPage() {
   const [options, setOptions] = useState(['Yes', 'No'])
   const [startDelay, setStartDelay] = useState(60 * MINUTE)
   const [duration, setDuration] = useState(DAY)
-  const [committeeSize, setCommitteeSize] = useState(0)
+  const [committeeSize, setCommitteeSize] = useState(COMMITTEES[0].value)
 
   const [minAge, setMinAge] = useState(18)
   const [nationalityMode, setNationalityMode] = useState<NationalityMode>(NationalityMode.None)
   const [countries, setCountries] = useState<string[]>([])
-  const [allowMockDocuments, setAllowMockDocuments] = useState(true)
+  const [allowMockDocuments, setAllowMockDocuments] = useState(ALLOW_MOCK_DOCUMENTS)
 
   const [step, setStep] = useState<Step>('idle')
   const [error, setError] = useState<string>()
@@ -182,7 +198,7 @@ export function CreatePollPage() {
   if (nationalityMode !== NationalityMode.None && countries.length === 0) {
     problems.push('Pick at least one country, or allow any nationality.')
   }
-  if (nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
+  if (ALLOW_MOCK_DOCUMENTS && nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
     problems.push('Mock IDs carry the nationality ZKR: add "Zero Knowledge Republic" to the list, or turn off mock IDs.')
   }
   if (setup && setup.computeWindow < setup.remoteFinalityWindow) {
@@ -205,6 +221,7 @@ export function CreatePollPage() {
   const insufficient = fee.data !== undefined && balance !== undefined && balance < fee.data
 
   async function faucet() {
+    if (!FAUCET_ADDRESS) return
     setError(undefined)
     try {
       const hash = await writeContractAsync({ address: FAUCET_ADDRESS, abi: faucetAbi, functionName: 'faucet' })
@@ -271,7 +288,8 @@ export function CreatePollPage() {
         computeProviderParams: stringToHex(COMPUTE_PROVIDER_PARAMS),
         expectedCryptoConfigId: cryptoConfigId(PARAM_SET, committeeSize),
         minAge: BigInt(minAge),
-        allowMockDocuments,
+        // Never true on a network whose board refuses mock documents.
+        allowMockDocuments: ALLOW_MOCK_DOCUMENTS && allowMockDocuments,
         nationalityMode,
         countries: ruleCountries,
         nationalityCommitment,
@@ -414,15 +432,17 @@ export function CreatePollPage() {
                 </>
               )}
             </div>
-            <label className="toggle">
-              <input type="checkbox" checked={allowMockDocuments} onChange={(e) => setAllowMockDocuments(e.target.checked)} />
-              <span>
-                <strong>Accept ZKPassport mock IDs</strong>
-                <span className="hint">
-                  For demos and testing only: anyone can generate mock documents. Mock IDs are 18+ and of nationality ZKR.
+            {ALLOW_MOCK_DOCUMENTS && (
+              <label className="toggle">
+                <input type="checkbox" checked={allowMockDocuments} onChange={(e) => setAllowMockDocuments(e.target.checked)} />
+                <span>
+                  <strong>Accept ZKPassport mock IDs</strong>
+                  <span className="hint">
+                    For demos and testing only: anyone can generate mock documents. Mock IDs are 18+ and of nationality ZKR.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            )}
           </section>
         </div>
 
@@ -459,7 +479,7 @@ export function CreatePollPage() {
                   </button>
                 ))}
               </div>
-              <span className="hint">{COMMITTEES[committeeSize].hint}</span>
+              <span className="hint">{COMMITTEES.find((c) => c.value === committeeSize)?.hint}</span>
             </div>
           </section>
 
@@ -483,10 +503,15 @@ export function CreatePollPage() {
             )}
             {address && insufficient && (
               <Notice tone="warning">
-                Not enough {symbol} for the fee.{' '}
-                <button type="button" className="link-btn" onClick={faucet}>
-                  Get test tokens from the faucet
-                </button>
+                Not enough {symbol} for the fee.
+                {FAUCET_ADDRESS && (
+                  <>
+                    {' '}
+                    <button type="button" className="link-btn" onClick={faucet}>
+                      Get test tokens from the faucet
+                    </button>
+                  </>
+                )}
               </Notice>
             )}
             <hr className="divider" style={{ margin: '4px 0' }} />

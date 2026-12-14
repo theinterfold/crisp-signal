@@ -1,0 +1,50 @@
+/**
+ * Which network a build targets and what a mainnet build needs from its environment. Plain TypeScript with no imports: `vite.config.ts`
+ * runs the same check, so a mainnet build with a value missing fails at build time instead of shipping an app that cannot work.
+ */
+
+export type NetworkName = 'testnet' | 'mainnet'
+
+/** `VITE_NETWORK`: unset means testnet (what the site served before the split); anything else but the two names is an error. */
+export function parseNetwork(value: string | undefined): NetworkName {
+  if (value === undefined || value === '' || value === 'testnet') return 'testnet'
+  if (value === 'mainnet') return 'mainnet'
+  throw new Error(`VITE_NETWORK must be "testnet" or "mainnet", not "${value}".`)
+}
+
+type Kind = 'address' | 'url' | 'domain'
+
+/**
+ * What a mainnet build cannot invent: deployments that are not ours to make and values only their deployer knows. Everything else
+ * (Interfold, Aztec node, ZKPassport network, parameter set, crypto config id, fee token) is fixed in `config.ts`.
+ * They carry their own `VITE_MAINNET_` names so a testnet `.env` (VITE_BOARD_ADDRESS and the like) can never leak into a mainnet build.
+ */
+export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: string }[] = [
+  { name: 'VITE_MAINNET_BOARD_ADDRESS', kind: 'address', what: 'the CrispSignalAztec board deployed on Ethereum mainnet (its mock-documents flag must be false)' },
+  { name: 'VITE_MAINNET_CRISP_SERVER_URL', kind: 'url', what: 'the CRISP server in Aztec mode that serves mainnet rounds' },
+  { name: 'VITE_MAINNET_ZKPASSPORT_DOMAIN', kind: 'domain', what: 'the domain the mainnet CrispAztec contract on Aztec was deployed with (ZKPassport proofs are bound to it)' },
+]
+
+function valid(kind: Kind, value: string): boolean {
+  if (kind === 'address') return /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0{40}$/.test(value)
+  if (kind === 'url') return /^https:\/\/[^\s/]+(\/\S*)?$/.test(value)
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(value)
+}
+
+/** What is missing or malformed for a mainnet build, one sentence each; empty when the build can go ahead. */
+export function mainnetEnvProblems(env: Record<string, string | undefined>): string[] {
+  const problems: string[] = []
+  for (const { name, kind, what } of MAINNET_REQUIRED_ENV) {
+    const value = env[name]
+    if (!value) problems.push(`${name} is not set: it is ${what}.`)
+    else if (!valid(kind, value)) problems.push(`${name} is not a valid ${kind}: "${value}" (${what}).`)
+  }
+  return problems
+}
+
+/** The error a mainnet build with problems fails with. */
+export function mainnetEnvError(problems: string[]): Error {
+  return new Error(
+    ['VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incomplete:', ...problems.map((p) => `  - ${p}`)].join('\n'),
+  )
+}

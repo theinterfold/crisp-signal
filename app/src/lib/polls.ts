@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { decodeAbiParameters, type Address } from 'viem'
-import { BOARD_ADDRESS, INTERFOLD_ADDRESS } from '../config'
+import { ALLOW_MOCK_DOCUMENTS, BOARD_ADDRESS, INTERFOLD_ADDRESS } from '../config'
 import { crispAztecProgramAbi, crispSignalAztecAbi, E3Stage, interfoldAbi } from './abi'
 import { loadPassportSdk, loadRound, type RoundTxs } from './aztec'
 import { publicClient } from './chain'
@@ -59,6 +59,10 @@ export function decodeRules(customParams: `0x${string}`): { numOptions: number; 
  * (A wrong commitment can only make the poll unregistrable, but the page should say so before a voter proves anything.)
  */
 export async function checkRules(rules: PollRules): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // The board of a network without mock documents cannot create such a poll; should one appear anyway, no voter registers for it.
+  if (rules.allowMockDocuments && !ALLOW_MOCK_DOCUMENTS) {
+    return { ok: false, reason: 'The poll accepts test documents, which this network does not allow.' }
+  }
   if (rules.nationalityMode === NationalityMode.None) {
     return rules.nationalityCommitment === 0n
       ? { ok: true }

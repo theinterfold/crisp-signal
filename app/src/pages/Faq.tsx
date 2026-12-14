@@ -53,7 +53,7 @@ export function FaqPage() {
         <a href="https://www.theinterfold.com/participate">Get in touch</a> to explore a pilot.
       </p>
       <p className="muted small" style={{ marginTop: 12 }}>
-        <Link to="/about">How it works</Link> — the full walkthrough and testnet limits.
+        <Link to="/about">How it works</Link> — the full walkthrough and its limits.
       </p>
     </div>
   )

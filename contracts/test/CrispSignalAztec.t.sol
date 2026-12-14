@@ -16,7 +16,7 @@ contract CrispSignalAztecTest is Test {
         interfold = new MockInterfold();
         token = interfold.TOKEN();
         // The mock is both the coordinator and the program; any contract with `interfold()` returning it works.
-        board = new CrispSignalAztec(IInterfold(address(interfold)), address(interfold));
+        board = new CrispSignalAztec(IInterfold(address(interfold)), address(interfold), true);
         token.mint(creator, 1_000e6);
     }
 
@@ -130,15 +130,49 @@ contract CrispSignalAztecTest is Test {
         IInterfold i = IInterfold(address(interfold));
         // A contract that is no program (no `interfold()`).
         vm.expectRevert();
-        new CrispSignalAztec(i, address(token));
+        new CrispSignalAztec(i, address(token), true);
         vm.expectRevert(CrispSignalAztec.InvalidConfiguration.selector);
-        new CrispSignalAztec(i, makeAddr("eoa"));
+        new CrispSignalAztec(i, makeAddr("eoa"), true);
         // A program bound to another Interfold.
         MockInterfold other = new MockInterfold();
         vm.expectRevert(CrispSignalAztec.InvalidConfiguration.selector);
-        new CrispSignalAztec(i, address(other));
+        new CrispSignalAztec(i, address(other), true);
         vm.expectRevert(CrispSignalAztec.InvalidConfiguration.selector);
-        new CrispSignalAztec(IInterfold(makeAddr("eoa")), address(interfold));
+        new CrispSignalAztec(IInterfold(makeAddr("eoa")), address(interfold), true);
+    }
+
+    function test_createPoll_acceptsMockDocumentsOnATestnetBoard() public {
+        assertTrue(board.ALLOW_MOCK_DOCUMENTS());
+        vm.startPrank(creator);
+        token.approve(address(board), type(uint256).max);
+        board.createPoll(_request(type(uint256).max)); // allowMockDocuments = true
+        vm.stopPrank();
+        assertEq(board.pollCount(), 1);
+    }
+
+    function test_createPoll_refusesMockDocumentsOnAProductionBoard() public {
+        CrispSignalAztec production =
+            new CrispSignalAztec(IInterfold(address(interfold)), address(interfold), false);
+        assertFalse(production.ALLOW_MOCK_DOCUMENTS());
+
+        vm.startPrank(creator);
+        token.approve(address(production), type(uint256).max);
+        CrispSignalAztec.PollRequest memory r = _request(type(uint256).max);
+        assertTrue(r.allowMockDocuments);
+        vm.expectRevert(CrispSignalAztec.MockDocumentsNotAllowed.selector);
+        production.createPoll(r);
+        assertEq(production.pollCount(), 0);
+        assertEq(token.balanceOf(creator), 1_000e6);
+
+        // The same board takes a poll for real documents only.
+        r.allowMockDocuments = false;
+        production.createPoll(r);
+        vm.stopPrank();
+        assertEq(production.pollCount(), 1);
+        (,,, bool allowMock,,,) = abi.decode(
+            interfold.last().customParams, (uint256, uint256, uint256, bool, uint8, string[], uint256)
+        );
+        assertFalse(allowMock);
     }
 
     function test_getPolls_pagesNewestFirst() public {

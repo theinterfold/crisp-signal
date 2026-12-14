@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { List, X } from '@phosphor-icons/react'
 import logo from '../assets/crisp-logo.svg?raw'
-import { BOARD_ADDRESS, CHAIN } from '../config'
+import { BOARD_ADDRESS, CHAIN, IS_MAINNET, SIBLING_SITE } from '../config'
 import { ExplorerLink } from './ExplorerLink'
 
 // The wallet stack is only for creators, so it loads with the create page.
@@ -24,11 +24,14 @@ export function Layout() {
   }, [menuOpen])
   const page = (
     <>
-      <div className="testnet-bar" role="note">
-        <div className="container">
-          <strong>Testnet demo</strong> — For testing and evaluation only. Not intended for sensitive polling.
+      {!IS_MAINNET && (
+        <div className="testnet-bar" role="note">
+          <div className="container">
+            <strong>Testnet demo</strong> — For testing and evaluation only. Not intended for sensitive polling.{' '}
+            <a href={SIBLING_SITE.url}>{SIBLING_SITE.label}</a>
+          </div>
         </div>
-      </div>
+      )}
       <header className="header">
         <div className="container">
           <Link to="/" className="brand" aria-label="CRISP Signal home">
@@ -67,6 +70,12 @@ export function Layout() {
             Secret ballots by <a href="https://github.com/theinterfold/CRISP">CRISP</a> on{' '}
             <a href="https://theinterfold.com">the Interfold</a> and <a href="https://aztec.network">Aztec</a>. Eligibility by{' '}
             <a href="https://zkpassport.id">ZKPassport</a>. <a href="https://www.theinterfold.com/participate">Contact</a>
+            {IS_MAINNET && (
+              <>
+                {' '}
+                · <a href={SIBLING_SITE.url}>{SIBLING_SITE.label}</a>
+              </>
+            )}
           </span>
           <span className="mono footer-board">
             {CHAIN.name} ·{' '}

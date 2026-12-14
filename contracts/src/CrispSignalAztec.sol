@@ -39,7 +39,8 @@ contract CrispSignalAztec {
     /// @param numOptions Number of options, 2 to 10 (CRISP's limit).
     /// @param inputWindow Unix seconds `[start, end]` during which ballots are accepted.
     /// @param minAge Minimum age voters prove with ZKPassport; 0 for none, at most 99.
-    /// @param allowMockDocuments Accept ZKPassport mock documents (testing only).
+    /// @param allowMockDocuments Accept ZKPassport mock documents (testing only). Reverts with
+    ///        `MockDocumentsNotAllowed` on a board deployed without `ALLOW_MOCK_DOCUMENTS`.
     /// @param nationalityMode 0 any nationality, 1 only `countries`, 2 all but `countries`.
     /// @param countries ICAO alpha-3 codes (`DEU`), 1 to 200 when `nationalityMode` is not 0, none otherwise.
     /// @param nationalityCommitment With a nationality rule: ZKPassport's commitment to `countries` (the Aztec
@@ -63,6 +64,9 @@ contract CrispSignalAztec {
 
     IInterfold public immutable INTERFOLD;
     address public immutable CRISP_PROGRAM;
+    /// @notice Whether polls may accept ZKPassport mock documents, which anyone can generate. True on testnet
+    ///         boards only; a production board is deployed with false and can never create such a poll.
+    bool public immutable ALLOW_MOCK_DOCUMENTS;
 
     Poll[] internal _polls;
 
@@ -73,17 +77,19 @@ contract CrispSignalAztec {
 
     error InvalidConfiguration();
     error MissingMetadata();
+    error MockDocumentsNotAllowed();
     error FeeAboveMax(uint256 fee, uint256 maxFee);
     error UnknownPoll(uint256 pollId);
     error NotCreator(address caller);
 
-    constructor(IInterfold interfold, address crispProgram) {
+    constructor(IInterfold interfold, address crispProgram, bool allowMockDocuments) {
         if (
             address(interfold).code.length == 0 || crispProgram.code.length == 0
                 || ICrispAztecProgram(crispProgram).interfold() != address(interfold)
         ) revert InvalidConfiguration();
         INTERFOLD = interfold;
         CRISP_PROGRAM = crispProgram;
+        ALLOW_MOCK_DOCUMENTS = allowMockDocuments;
     }
 
     /// @notice Requests the poll's E3. The caller must have approved this contract for the fee
@@ -92,6 +98,7 @@ contract CrispSignalAztec {
     ///         transaction.
     function createPoll(PollRequest calldata r) external returns (uint256 pollId, uint256 e3Id) {
         if (bytes(r.metadataCid).length == 0) revert MissingMetadata();
+        if (r.allowMockDocuments && !ALLOW_MOCK_DOCUMENTS) revert MockDocumentsNotAllowed();
 
         IERC20 feeToken = INTERFOLD.feeToken();
         IInterfold.E3RequestParams memory request = IInterfold.E3RequestParams({
