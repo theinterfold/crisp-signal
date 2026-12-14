@@ -16,7 +16,7 @@ const time = (unixSeconds: number) =>
   new Date(unixSeconds * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
 /** What is known about a closed poll's way to a result: closed on Aztec, the root on Ethereum, the compute. */
-export function ResultStatus({ poll, now }: { poll: Poll; now: number }) {
+export function ResultStatus({ poll, now, noBallots = false }: { poll: Poll; now: number; noBallots?: boolean }) {
   const rootTx = useInputRootTx(poll)
   const { aztec, rootSubmitted, closesAt } = poll
   const closed = aztec?.closed ?? false
@@ -47,6 +47,8 @@ export function ResultStatus({ poll, now }: { poll: Poll; now: number }) {
         detail={
           rootSubmitted ? (
             rootTx ? <ExplorerLink chain="l1" kind="tx" id={rootTx} /> : 'Delivered'
+          ) : noBallots ? (
+            'Still waiting: Aztec has not proven the epoch that holds the close yet'
           ) : now > late ? (
             'Later than usual: Aztec has not proven the epoch that holds the close yet'
           ) : (
@@ -54,12 +56,16 @@ export function ResultStatus({ poll, now }: { poll: Poll; now: number }) {
           )
         }
       />
-      <StepRow
-        index={4}
-        label="Computing and decrypting the tally"
-        state={rootSubmitted ? 'active' : 'todo'}
-        detail={rootSubmitted ? 'The committee is working on the encrypted ballots' : undefined}
-      />
+      {noBallots ? (
+        <StepRow index={4} label="Nothing to tally (0 ballots)" state="done" detail="No ballots were cast, so nothing is computed or decrypted" />
+      ) : (
+        <StepRow
+          index={4}
+          label="Computing and decrypting the tally"
+          state={rootSubmitted ? 'active' : 'todo'}
+          detail={rootSubmitted ? 'The committee is working on the encrypted ballots' : undefined}
+        />
+      )}
     </div>
   )
 }

@@ -71,8 +71,6 @@ export async function checkRules(rules: PollRules): Promise<{ ok: true } | { ok:
     : { ok: false, reason: "The poll's nationality commitment does not match its country list, so ZKPassport proofs for this list cannot be registered." }
 }
 
-export type Phase = 'preparing' | 'scheduled' | 'open' | 'tallying' | 'decrypting' | 'final' | 'failed' | 'stalled'
-
 /** What Aztec's public logs say about a poll's round. Undefined on a poll while the node cannot be read. */
 export type AztecStatus = {
   /** The Inbox ROUND message was consumed: the round exists on Aztec. */
@@ -107,6 +105,8 @@ export type Poll = {
   rules: PollRules
   /** The input root reached Ethereum (after the Aztec epoch proof): compute can start. */
   rootSubmitted: boolean
+  /** Inputs the program counted on Aztec when it delivered the root (votes, re-votes and masks); 0 until then. */
+  numInputs: number
   aztec?: AztecStatus
   /** One total per option, once the committee has decrypted the tally. */
   tally?: bigint[]
@@ -118,25 +118,6 @@ type BoardPoll = {
   feeToken: Address
   createdAt: bigint
   metadataCid: string
-}
-
-export function phaseOf(poll: Pick<Poll, 'stage' | 'opensAt' | 'closesAt' | 'aztec'>, now = Date.now() / 1000): Phase {
-  switch (poll.stage) {
-    case E3Stage.Failed:
-      return 'failed'
-    case E3Stage.Complete:
-      return 'final'
-    case E3Stage.CiphertextReady:
-      return 'decrypting'
-    case E3Stage.KeyPublished:
-      if (now < poll.opensAt) return 'scheduled'
-      if (now >= poll.closesAt) return 'tallying'
-      // Ballots need the committee key on Aztec too, which a keeper relays after Interfold publishes it.
-      return poll.aztec && !poll.aztec.keyPublished ? 'preparing' : 'open'
-    default:
-      // The committee never published a key before the window closed: no ballot can be cast.
-      return now < poll.closesAt ? 'preparing' : 'stalled'
-  }
 }
 
 /** The poll is still readable from Ethereum alone when the Aztec node is down. */
@@ -179,21 +160,34 @@ async function hydrateOne(id: bigint, p: BoardPoll, withAztec: boolean): Promise
     numOptions,
     rules,
     rootSubmitted: round.rootSubmitted,
+    numInputs: Number(round.numInputs),
     aztec,
     tally: tally ? [...tally] : undefined,
   }
 }
 
-/** The list reads Ethereum only, so it loads without the Aztec stack: a poll's Aztec status is read on its own page. */
-export async function loadPolls(limit = 50): Promise<Poll[]> {
-  const count = await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'pollCount' })
-  const [ids, page] = await publicClient.readContract({
-    address: BOARD_ADDRESS,
-    abi: crispSignalAztecAbi,
-    functionName: 'getPolls',
-    args: [count, BigInt(limit)],
-  })
-  return Promise.all(page.map((p, i) => hydrateOne(ids[i], p, false)))
+const PAGE_SIZE = 50
+
+/**
+ * Every poll, newest first, read a page of the board at a time so the list's filters and counts see all of them. The list reads
+ * Ethereum only, so it loads without the Aztec stack: a poll's Aztec status is read on its own page.
+ * (Each poll costs a few reads: if the board grows to thousands of polls, page the list instead of loading it whole.)
+ */
+export async function loadPolls(): Promise<Poll[]> {
+  let before = await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'pollCount' })
+  const polls: Promise<Poll>[] = []
+  while (before > 0n) {
+    const [ids, page] = await publicClient.readContract({
+      address: BOARD_ADDRESS,
+      abi: crispSignalAztecAbi,
+      functionName: 'getPolls',
+      args: [before, BigInt(PAGE_SIZE)],
+    })
+    if (page.length === 0) break
+    page.forEach((p, i) => polls.push(hydrateOne(ids[i], p, false)))
+    before = ids[ids.length - 1]
+  }
+  return Promise.all(polls)
 }
 
 export async function loadPoll(id: bigint): Promise<Poll> {
