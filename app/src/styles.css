@@ -1240,16 +1240,65 @@ main {
   opacity: 0.7;
 }
 
+/* The sort control is a pill like the filter chips: a native <select> (keyboard and screen-reader behaviour for free)
+ * with the browser chrome removed, the label inside the pill and a chevron drawn in CSS. */
 .sort-select {
   flex: none;
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  min-height: 36px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 13px;
+  transition: border-color 0.15s;
+}
+
+.sort-select:hover {
+  border-color: var(--stroke-hover);
+}
+
+.sort-select:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--selected);
+}
+
+.sort-label {
+  padding-left: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.sort-select::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -5px;
+  border-right: 1.5px solid var(--ink);
+  border-bottom: 1.5px solid var(--ink);
+  transform: rotate(45deg);
+  pointer-events: none;
 }
 
 .sort-select select {
-  width: auto;
-  min-height: 36px;
+  appearance: none;
+  -webkit-appearance: none;
+  align-self: stretch;
+  min-height: 0;
+  margin: 0;
+  padding: 0 34px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
 }
 
 @media (max-width: 760px) {
@@ -1261,8 +1310,12 @@ main {
   .filter-chip {
     min-height: 44px;
   }
+  .sort-select {
+    min-height: 44px;
+  }
   .sort-select select {
     flex: 1;
-    min-height: 44px;
+    /* 16px keeps iOS Safari from zooming in on focus. */
+    font-size: 16px;
   }
 }

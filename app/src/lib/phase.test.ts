@@ -71,9 +71,17 @@ describe('filters and sorting', () => {
     { poll: { createdAt: 4, closesAt: 100 }, phase: 'tallying' as const },
   ]
   it('sorts', () => {
-    const ids = (sort: 'newest' | 'closing' | 'closed') => sortPolls(items, sort).map((i) => i.poll.createdAt)
+    const ids = (sort: 'newest' | 'closing' | 'closed') => sortPolls(items, sort, 150).map((i) => i.poll.createdAt)
     expect(ids('newest')).toEqual([4, 3, 2, 1])
     expect(ids('closing')).toEqual([3, 2, 4, 1])
-    expect(ids('closed')).toEqual([2, 3, 4, 1])
+    expect(ids('closed')).toEqual([4, 1, 3, 2])
+  })
+  it('puts closed polls before open ones under "recently closed"', () => {
+    const mixed = [
+      { poll: { createdAt: 1, closesAt: 90 }, phase: 'final' as const },
+      { poll: { createdAt: 2, closesAt: 110 }, phase: 'open' as const },
+      { poll: { createdAt: 3, closesAt: 40 }, phase: 'final' as const },
+    ]
+    expect(sortPolls(mixed, 'closed', 100).map((i) => i.poll.createdAt)).toEqual([1, 3, 2])
   })
 })

@@ -37,6 +37,7 @@ export function PollsPage() {
   const shown = sortPolls(
     items.filter((item) => matchesFilter(item.phase, filter)),
     sort,
+    now,
   )
 
   // Defaults stay out of the URL; each change is a history entry, so Back undoes it.
@@ -93,7 +94,7 @@ export function PollsPage() {
               ))}
             </div>
             <label className="sort-select">
-              <span className="eyebrow">Sort</span>
+              <span className="sort-label">Sort</span>
               <select value={sort} onChange={(e) => update({ sort: parseSort(e.target.value) })}>
                 {SORTS.map((s) => (
                   <option key={s} value={s}>
