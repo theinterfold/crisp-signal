@@ -23,7 +23,12 @@ const env = import.meta.env
 type NetworkConfig = {
   name: NetworkName
   chain: typeof sepolia | typeof mainnet
-  /** Ethereum JSON-RPC for every L1 read. */
+  /**
+   * Ethereum JSON-RPC for every L1 read: the CRISP server's read-only, allowlisted endpoint (`<crispServerUrl>/chain/rpc`), so the bundle
+   * carries no provider key. The server answers only for the contracts it is configured with (`INDEX_CONTRACTS`): the board, the
+   * Interfold, the program, the ciphernode registry and the fee token (and Multicall3 calls whose targets are all among them).
+   * Wallet writes go through the user's wallet, never through this.
+   */
   rpcUrl: string
   interfold: Address
   /** `CrispSignalAztec`, the board that lists the polls. */
@@ -63,11 +68,12 @@ type NetworkConfig = {
   sibling: { label: string; url: string }
 }
 
-function testnet(): NetworkConfig {
+function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | undefined } {
   return {
     name: 'testnet',
     chain: sepolia,
-    rpcUrl: env.VITE_SEPOLIA_RPC_URL || 'https://ethereum-sepolia.publicnode.com',
+    // Local development only: read through another endpoint.
+    rpcOverride: env.VITE_L1_RPC_URL,
     // The running Sepolia deployment (`@interfold/contracts` 0.20.0, `@crisp-e3/sdk` 0.29.0).
     interfold: '0x5611c8aa517FE57D05229Ff94eA37E88b1b8FDDB',
     // The Sepolia board; its CrispAztec (CRISP PR #27) verifies proofs bound to the Aztec network.
@@ -96,13 +102,18 @@ function testnet(): NetworkConfig {
   }
 }
 
-function mainnetConfig(): NetworkConfig {
-  const problems = mainnetEnvProblems(env)
+function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | undefined } {
+  // Named one by one: handing over all of `import.meta.env` would put every VITE_ variable of the environment into the bundle.
+  const problems = mainnetEnvProblems({
+    VITE_MAINNET_BOARD_ADDRESS: env.VITE_MAINNET_BOARD_ADDRESS,
+    VITE_MAINNET_CRISP_SERVER_URL: env.VITE_MAINNET_CRISP_SERVER_URL,
+    VITE_MAINNET_ZKPASSPORT_DOMAIN: env.VITE_MAINNET_ZKPASSPORT_DOMAIN,
+  })
   if (problems.length > 0) throw mainnetEnvError(problems)
   return {
     name: 'mainnet',
     chain: mainnet,
-    rpcUrl: env.VITE_MAINNET_RPC_URL || 'https://ethereum-rpc.publicnode.com',
+    rpcOverride: env.VITE_MAINNET_L1_RPC_URL,
     // The mainnet Interfold (owned by the DAO's timelock proxy).
     interfold: '0x28cF63B459e6218C69EA97ea7D90541cf648c715',
     board: address('VITE_MAINNET_BOARD_ADDRESS', env.VITE_MAINNET_BOARD_ADDRESS),
@@ -126,7 +137,9 @@ function mainnetConfig(): NetworkConfig {
 }
 
 const NETWORK_NAME = parseNetwork(env.VITE_NETWORK)
-export const NETWORK: NetworkConfig = NETWORK_NAME === 'mainnet' ? mainnetConfig() : testnet()
+const selected = NETWORK_NAME === 'mainnet' ? mainnetConfig() : testnet()
+const { rpcOverride, ...rest } = selected
+export const NETWORK: NetworkConfig = { ...rest, rpcUrl: trimSlashes(rpcOverride || `${selected.crispServerUrl}/chain/rpc`) }
 
 export const IS_MAINNET = NETWORK.name === 'mainnet'
 export const CHAIN = NETWORK.chain
