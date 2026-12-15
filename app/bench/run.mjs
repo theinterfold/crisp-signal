@@ -80,11 +80,15 @@ clearInterval(timer)
 sample()
 const events = outcome.events ?? []
 const segments = {}
+// An event name repeats once per ballot of a multi-run page (`BENCH_RUNS`): later ones are keyed `name#2`, `name#3`, ...
+const seen = {}
 for (let i = 0; i < events.length; i++) {
   const from = events[i].t
   const to = events[i + 1]?.t ?? Infinity
   const inside = timeline.filter((s) => s.t >= from && s.t < to)
-  segments[events[i].n] = { totalGiB: +(Math.max(0, ...inside.map((s) => s.total)) / 1048576).toFixed(2), singleGiB: +(Math.max(0, ...inside.map((s) => s.single)) / 1048576).toFixed(2), ms: Math.min(to, events.at(-1).t) - from }
+  const n = events[i].n
+  seen[n] = (seen[n] ?? 0) + 1
+  segments[seen[n] === 1 ? n : `${n}#${seen[n]}`] = { totalGiB: +(Math.max(0, ...inside.map((s) => s.total)) / 1048576).toFixed(2), singleGiB: +(Math.max(0, ...inside.map((s) => s.single)) / 1048576).toFixed(2), ms: Math.min(to, events.at(-1).t) - from }
 }
 console.log(
   JSON.stringify(
@@ -107,4 +111,5 @@ console.log(
 )
 await browser.close().catch(() => {})
 await server.close().catch(() => {})
-process.exit(0)
+// A failed or timed-out run must not look like a measurement to a script that loops over runs.
+process.exit(outcome.error ? 1 : 0)
