@@ -11,6 +11,7 @@ import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
 import { AZTEC_NODE_URL, BOARD_ADDRESS, CRISP_SERVER_URL } from '../config'
 import { crispAztecProgramAbi, crispSignalAztecAbi } from './abi'
 import { publicClient } from './chain'
+import { ACCOUNT_KEY, slotKeyKey } from './backup'
 import { nameNonErrorRejections } from './pxeErrors'
 import { unpackCircuitsVersion } from './zkpassport'
 
@@ -166,9 +167,6 @@ export const invalidateLogs = () => {
 // Browser-persisted secrets: one Aztec account, and one EVM "slot" key per poll
 // ---------------------------------------------------------------------------------------------------------------
 
-const ACCOUNT_KEY = 'crisp-signal:aztec-account:v1'
-const slotKeyKey = (e3Id: bigint) => `crisp-signal:slot-key:v1:${e3Id}`
-
 type StoredAccount = { secret: Hex; salt: Hex; signingKey: Hex }
 
 /**
@@ -189,16 +187,6 @@ export const slotKeys = {
     return key
   },
   address: (key: Hex): Address => privateKeyToAddress(key),
-}
-
-/** Every secret this browser holds for the app, as JSON the voter can keep. */
-export function exportSecrets(): string {
-  const slots: Record<string, string> = {}
-  for (let i = 0; i < localStorage.length; i++) {
-    const name = localStorage.key(i)
-    if (name?.startsWith('crisp-signal:slot-key:v1:')) slots[name.slice('crisp-signal:slot-key:v1:'.length)] = localStorage.getItem(name)!
-  }
-  return JSON.stringify({ aztecAccount: JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? 'null'), slotKeys: slots }, null, 2)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
