@@ -25,7 +25,7 @@ export type Refusal = 'tag-used' | 'unknown-root' | 'stale-root' | 'rate-limited
 /** The server's failure reads `CRISP server input staging failed (<status>): <body>` (`stageInput` of `@crisp-e3/aztec`). */
 export function classifyRefusal(error: unknown): Refusal {
   const message = error instanceof Error ? error.message : ''
-  const status = /failed \((\d{3})\)/.exec(message)?.[1]
+  const status = /failed \((\d{3})\b/.exec(message)?.[1]
   if (status === '429') return 'rate-limited'
   if (status !== undefined && status !== '400') return 'other'
   if (message.includes(TAG_USED)) return 'tag-used'

@@ -60,6 +60,7 @@ describe('classifyRefusal', () => {
     expect(classifyRefusal(STALE)).toBe('stale-root')
     expect(classifyRefusal(BUSY)).toBe('rate-limited')
     expect(classifyRefusal(refusal(429, 'anything'))).toBe('rate-limited')
+    expect(classifyRefusal(refusal('400 Bad Request', 'The staging pass names a census root this round has superseded'))).toBe('stale-root')
     expect(classifyRefusal(refusal(400, 'The staging pass proof is invalid'))).toBe('other')
     expect(classifyRefusal(refusal(503, 'The staging pass was already used'))).toBe('other')
     expect(classifyRefusal(new Error('network down'))).toBe('other')
