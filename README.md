@@ -245,7 +245,8 @@ A poll's BFV parameter set (`E3.paramSet`, read from Interfold) names the circui
 (`lib/circuits.ts`): set 4 is `insecure-64` (the Sepolia ciphernodes), set 3 is `secure-8192` (production). A
 `CrispAztec` deployment pins one pair of verification-key hashes, so it serves the polls of one set; the app checks, right after
 proving and before it spends a staging pass, that its proofs' keys hash to what the deployed contract holds. A poll of a set the
-app has no circuits for is refused before anything is registered or proved.
+app has no circuits for, or of a set other than the one the build's network runs (`PARAM_SET`: 4 on testnet, 3 on mainnet), is refused before
+anything is registered or proved.
 
 A secure-8192 ballot is large: its ciphertext is 369 kB (1.3 kB for insecure-64), and the two base proofs take 25 to 40 s and
 6 to 8 GB of memory in a desktop browser (measurements below), which no phone's browser has. The poll page therefore tells phone

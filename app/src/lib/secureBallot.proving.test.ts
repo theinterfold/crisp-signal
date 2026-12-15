@@ -25,16 +25,10 @@ import {
 } from '@crisp-e3/sdk'
 import { loadCircuits } from '@crisp-e3/sdk/secure-8192'
 import { keccak256, toHex } from 'viem'
+import { BASE_VK_HASHES } from './baseVkHashes'
 import { generatePrivateKey, privateKeyToAccount, sign } from 'viem/accounts'
 
-/**
- * The hashes a `crisp_aztec` deployment for secure-8192 is constructed with (`encryptionVkHash`, `crispVkHash`): `cast` accepts only
- * proofs whose verification keys hash to them. Measured with bb.js in Chrome and WebKit and with the native Barretenberg of the mobile app.
- */
-export const SECURE_8192_BASE_VK_HASHES = {
-  encryption: '0x2d3310e93b6dbb75dce12dea382f47cac8b552cd26fe060390495c173bfeb28a',
-  crisp: '0x057ee1af2d57713a105f42ae78b645861ee996ff505fbfea8671407b4dce11d7',
-} as const
+const SECURE_8192_BASE_VK_HASHES = BASE_VK_HASHES['secure-8192']
 
 /** The CRISP server refuses a staged ciphertext of more than 1 MiB (`MAX_OBJECT_BYTES` of the data-availability crate). */
 const MAX_OBJECT_BYTES = 1024 * 1024
@@ -125,7 +119,7 @@ describe.skipIf(!process.env.SECURE_PROVING)('a secure-8192 ballot, proved local
 
   it('has keys that differ from the other preset, whose hashes the Sepolia deployment holds', () => {
     expect(vote.prepared.encryptedVote.length).toBeGreaterThan(300_000)
-    expect(vote.proofs.encryption.vkHash).not.toBe('0x0e3125146d5c11b54cd466942d48661d73cf3e4b987ab5c5c6cd8d736747805b')
-    expect(vote.proofs.crisp.vkHash).not.toBe('0x1bfc0bf296db462aa99f853566cadea70e63856f800d156616d1c52539a92a51')
+    expect(vote.proofs.encryption.vkHash).not.toBe(BASE_VK_HASHES['insecure-64'].encryption)
+    expect(vote.proofs.crisp.vkHash).not.toBe(BASE_VK_HASHES['insecure-64'].crisp)
   })
 })
