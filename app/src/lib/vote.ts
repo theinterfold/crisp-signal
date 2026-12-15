@@ -9,7 +9,7 @@ import { getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadS
 import { stagingCounterKey } from './backup'
 import { ensureCircuits, releaseBallotProver } from './circuits'
 import { publicClient } from './chain'
-import { retryLostRace, stageWithRetries } from './stagingRetry'
+import { findLanded, retryLostRace, stageWithRetries } from './stagingRetry'
 import { warmUp } from './warmup'
 
 export type VoteStep = 'connecting' | 'encrypting' | 'proving' | 'pass' | 'staging' | 'sending' | 'done'
@@ -244,8 +244,9 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
   // next counter, and a pass whose tag the server spent has used its own; `stageWithRetries` says what every other refusal costs.
   // Read again just before the first pass: voters may have registered since the census this ballot was proved against.
   let passCensus = args.census
-  const newest = await args.refreshCensus()
-  if (newest.leaves.length >= passCensus.leaves.length) passCensus = newest
+  // Best effort: a node hiccup here must not abort a ballot that is already proved; the pass then uses the census it has.
+  const newest = await args.refreshCensus().catch(() => undefined)
+  if (newest && newest.leaves.length >= passCensus.leaves.length) passCensus = newest
   const prove = async (counter: number) => {
     args.onProgress({ step: 'pass', detail: `Proving you hold a registered slot, without saying which (a staging pass for the ${noun})` })
     try {
@@ -454,15 +455,15 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
         onProgress,
       })
       onProgress({ step: 'sending', detail: `Proving and sending the ${noun} to Aztec: about a minute, keep this tab open` })
+      // Kept before the send: a transaction reported dropped may still land, and a re-vote needs these bytes whenever it does.
+      ciphertexts.set(e3Id, args.encryptedVote)
       try {
         const result = await client.cast(args)
         return { txHash: result.txHash, args }
       } catch (error) {
         // A transaction reported dropped or reverted may have landed after all: if this very ciphertext is in the slot's chain, it is sent.
         invalidateLogs()
-        const landed = (await slotLogs(client, e3Id, slot).catch(() => undefined))?.logs.find(
-          (log) => log.encryptedVoteHash.toLowerCase() === args.encryptedVoteHash.toLowerCase(),
-        )
+        const landed = findLanded((await slotLogs(client, e3Id, slot).catch(() => undefined))?.logs ?? [], args.encryptedVoteHash)
         if (landed) return { txHash: landed.origin.txHash, args }
         throw error
       }
@@ -475,7 +476,6 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
     (attempt) => console.warn(`The ${noun} lost the race for its slot (attempt ${attempt}); retrying`),
   )
   // From here the slot's head is this ciphertext, unless something landed after it.
-  ciphertexts.set(e3Id, sent.args.encryptedVote)
   invalidateLogs()
   onProgress({ step: 'sending', detail: 'Included on Aztec: checking it against the slot head' })
   const head = await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash)

@@ -145,3 +145,8 @@ export async function retryLostRace<T>(
     }
   }
 }
+
+/** The slot's log of the input with this ciphertext, if it is there: a `cast` reported dropped or reverted that landed after all. */
+export function findLanded<T extends { encryptedVoteHash: string }>(logs: readonly T[], encryptedVoteHash: string): T | undefined {
+  return logs.find((log) => log.encryptedVoteHash.toLowerCase() === encryptedVoteHash.toLowerCase())
+}

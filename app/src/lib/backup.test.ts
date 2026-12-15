@@ -71,6 +71,15 @@ describe('backup', () => {
     expect(b.getItem(stagingCounterKey(7n))).toBeNull()
   })
 
+  it('rejects a counter that is not a safe integer', () => {
+    const b = memory()
+    for (const used of [2 ** 53, 1e21]) {
+      expect(() => importSecrets(`{"stagingCounters":{"7":${used === 1e21 ? '1e21' : String(used)}}}`, b)).toThrow('malformed')
+    }
+    expect(b.data.size).toBe(0)
+    expect(importSecrets(`{"stagingCounters":{"7":${Number.MAX_SAFE_INTEGER}}}`, b).stagingCounters).toBe(1)
+  })
+
   it('restores a backup made before counters were included', () => {
     const b = memory()
     const old = JSON.stringify({ aztecAccount: account, slotKeys: { '7': KEY_A } })
