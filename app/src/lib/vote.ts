@@ -5,9 +5,10 @@ import { bytesToHex, hexToBytes, keccak256, recoverAddress, type Address, type H
 import { sign } from 'viem/accounts'
 import { CHAIN, CRISP_SERVER_URL, INTERFOLD_ADDRESS, RPC_URL } from '../config'
 import { interfoldAbi } from './abi'
-import { getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys } from './aztec'
+import { createTransactionAccount, getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys, type TransactionAccount } from './aztec'
 import { stagingCounterKey } from './backup'
 import { ensureCircuits, releaseBallotProver } from './circuits'
+import { isTicketSpent } from './heldTicket'
 import { assertDeployedForPreset, readDeployedVkHashes, type DeployedVkHashes } from './vkHashes'
 import { publicClient } from './chain'
 import { findLanded, retryLostRace, stageWithRetries } from './stagingRetry'
@@ -163,7 +164,7 @@ type BuildCastArgs = {
  * `buildCast` of `@crisp-e3/aztec`, except that the slot head is the caller's (resolved from Aztec's logs, see
  * {@link resolveHead}) instead of whatever the server has indexed so far.
  */
-async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
+async function buildCast(args: BuildCastArgs): Promise<{ cast: CastArguments; stagingTag: Hex }> {
   const [{ availabilityDigest, ballotDigest, buildStagingPass, destroyStagingPassProver, inputId, stageInput }, crisp] = await Promise.all([
     loadSdk(),
     loadCrispSdk(),
@@ -250,12 +251,17 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
       await destroyStagingPassProver()
     }
   }
+  /** The tag of the pass the server accepted: the credential of this ballot's fee ticket. */
+  let stagingTag: Hex | undefined
   const { attestation, counter: passCounter }: { attestation: InputAttestation; counter: number } = await stageWithRetries({
     takeCounter: args.staging.nextCounter,
     prove,
-    stage: (stagingPass) => {
+    stage: async (stagingPass) => {
       args.onProgress({ step: 'staging', detail: `Staging the encrypted ${noun} with the CRISP server` })
-      return stageInput(CRISP_SERVER_URL, { ...staged, stagingPass })
+      const attested = await stageInput(CRISP_SERVER_URL, { ...staged, stagingPass })
+      // `census_root, round_id, request_digest_hi, request_digest_lo, max_requests, tag`; set only for a pass the server accepted.
+      stagingTag = stagingPass.publicInputs[5]
+      return attested
     },
     refresh: async () => {
       args.onProgress({ step: 'pass', detail: 'A voter registered meanwhile: proving the staging pass again against the newest census' })
@@ -287,7 +293,8 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
     throw new Error('The attestation is not signed by the availability signer')
   }
 
-  return {
+  if (!stagingTag) throw new Error('The staging pass carries no tag')
+  const cast: CastArguments = {
     e3Id,
     encryptionVk: toBigints(result.encryption.vkFields),
     encryptionProof: toBigints(result.encryption.proofFields),
@@ -306,6 +313,7 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
     attestation,
     stagingCounter: passCounter,
   }
+  return { cast, stagingTag }
 }
 
 /**
@@ -426,7 +434,7 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
       const head = await resolveHead(client, e3Id, slot)
       headIndex = head?.index
       const census = attempt === 1 ? initialCensus : await fetchCensus(client, e3Id, initialCensus.leaves.length)
-      const args = await buildCast({
+      const { cast: args, stagingTag } = await buildCast({
         deployedVkHashes,
         paramSet: e3.paramSet,
         e3Id,
@@ -444,10 +452,15 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
         onProgress,
       })
       onProgress({ step: 'sending', detail: `Proving and sending the ${noun} to Aztec: about a minute, keep this tab open` })
+      // The ballot is sent from an account of its own and paid with a ticket the server issues for it, asked for before the cast is built:
+      // the slot key authorizes the cast, so the account is only the sender, and the pass the server accepted is the credential. A refusal
+      // (403, 429) ends here: nothing was sent.
+      const { client: sender, pay } = (await createTransactionAccount()).transaction()
+      await pay({ kind: 'cast', e3Id, tag: stagingTag })
       // Kept before the send: a transaction reported dropped may still land, and a re-vote needs these bytes whenever it does.
       ciphertexts.set(e3Id, args.encryptedVote)
       try {
-        const result = await client.cast(args)
+        const result = await sender.cast(args)
         return { txHash: result.txHash, args }
       } catch (error) {
         // A transaction reported dropped or reverted may have landed after all: if this very ciphertext is in the slot's chain, it is sent.
@@ -493,11 +506,26 @@ export function randomRegistrant(members: readonly Address[]): Address {
 // Registration
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Registers this browser's slot for the poll with a ZKPassport `compressed` proof bound to this browser's Aztec account. */
-export async function registerSlot(args: { e3Id: bigint; proof: CompressedProofResult & { version?: string } }): Promise<{ slot: Address; txHash: string }> {
-  const client = await getClient()
+/**
+ * Registers this browser's slot for the poll with a ZKPassport `compressed` proof bound to `account`, the fresh account made for this
+ * registration (`createTransactionAccount`, before the proof was asked for) and used for nothing else. The proof is also the
+ * credential of the fee ticket the CRISP server issues for the transaction.
+ */
+export async function registerSlot(args: {
+  e3Id: bigint
+  proof: CompressedProofResult & { version?: string }
+  account: TransactionAccount
+}): Promise<{ slot: Address; txHash: string }> {
   const slot = slotKeys.address(slotKeys.getOrCreate(args.e3Id))
-  const sent = await client.register({ e3Id: args.e3Id, slot, proof: args.proof })
+  const { client: sender, pay } = args.account.transaction()
+  let sent
+  try {
+    sent = await sender.register({ e3Id: args.e3Id, slot, proof: args.proof, onCapsule: (proof) => pay({ kind: 'register', e3Id: args.e3Id, proof }) })
+  } catch (error) {
+    // A retry reuses the account's ticket (the server would answer "still valid"), unless the chain says it was spent.
+    if (isTicketSpent(error)) args.account.held.ticket = undefined
+    throw error
+  }
   invalidateLogs()
   return { slot, txHash: sent.txHash }
 }

@@ -31,9 +31,10 @@ const LIMITS: ReactNode[] = [
   IS_MAINNET
     ? 'Polls are signals: nothing is executed on-chain, and the app is not intended for formal elections.'
     : 'This demo runs on Ethereum Sepolia and the Aztec testnet, with mock compute verification and non-production cryptographic parameters. It is not intended for sensitive polling or formal elections.',
-  'Your Aztec account and per-poll slot keys live in this browser: clearing its storage loses them, so download the backup the poll page offers.',
+  'Your per-poll slot keys live in this browser: clearing its storage loses them, so download the backup the poll page offers. No Aztec account is kept: every transaction is sent from a fresh one.',
   ...(IS_MAINNET ? [] : ['Polls that accept mock IDs are open to anyone: use them for rehearsals only.']),
   'Masks are optional; their protection depends on their use.',
+  "Fee sponsoring goes through the CRISP server: to get a fee ticket your browser sends it the proof of your registration, and the staging pass of each ballot or mask. The server operator, or anyone who controls its reverse proxy, could join the IP addresses of those requests and so tell a ballot for your own slot from a mask. The server uses IP addresses only for in-memory rate limiting and never stores or logs them. An oblivious relay (OHTTP) is the planned mitigation.",
   'Aggregate results can reveal individual choices, particularly in small groups.',
   <>
     Ballot confidentiality depends on the committee threshold: a colluding threshold of ciphernodes can decrypt individual

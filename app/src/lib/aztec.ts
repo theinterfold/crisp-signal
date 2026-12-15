@@ -2,7 +2,8 @@ import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client'
 import type * as SdkModule from '@crisp-e3/aztec'
 import type * as CrispSdkModule from '@crisp-e3/sdk'
 import type * as PassportModule from '@crisp-e3/aztec/passport'
-import type { CrispAztec } from '@crisp-e3/aztec/passport'
+import type { DeployedCrispAztec } from './register'
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses'
 import type { AztecSession, InputCommitted, MemberRegistered, RoundClosed, RoundOpened, KeyPublished, WithOrigin } from '@crisp-e3/aztec'
 import { useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
@@ -13,6 +14,9 @@ import { crispAztecProgramAbi, crispSignalAztecAbi } from './abi'
 import { publicClient } from './chain'
 import { ACCOUNT_KEY, slotKeyKey } from './backup'
 import { nameNonErrorRejections } from './pxeErrors'
+import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded'
+import type { FeeSetup, TicketRequest } from './fee'
+import type { HeldTicket } from './heldTicket'
 import { unpackCircuitsVersion } from './zkpassport'
 
 /*
@@ -21,7 +25,8 @@ import { unpackCircuitsVersion } from './zkpassport'
  * reading a round's logs, registering or casting pull it in.
  */
 
-export type { AztecSession, CrispAztec }
+export type { AztecSession, DeployedCrispAztec }
+export type CrispAztec = DeployedCrispAztec
 
 let sdkPromise: Promise<typeof SdkModule> | undefined
 /** Dynamic on purpose: keeps the Aztec stack out of the initial bundle. */
@@ -164,10 +169,9 @@ export const invalidateLogs = () => {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Browser-persisted secrets: one Aztec account, and one EVM "slot" key per poll
+// Browser-persisted secrets: one EVM "slot" key per poll. No Aztec account is kept: every transaction is sent from a fresh one.
 // ---------------------------------------------------------------------------------------------------------------
 
-type StoredAccount = { secret: Hex; salt: Hex; signingKey: Hex }
 
 /**
  * The voter's slot: an EVM key made for one poll and kept in this browser. It is registered in the poll's census (never
@@ -190,7 +194,8 @@ export const slotKeys = {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The Aztec session: an embedded wallet with this browser's account, proving client-side, fees paid by the SponsoredFPC
+// The Aztec session: an embedded wallet proving client-side, fees paid by the SponsoredFPC (testnet) or the CrispFpc (mainnet, `fee.ts`).
+// Reads use a throwaway account made for this page; every sponsored transaction is sent from a fresh one (`createTransactionAccount`).
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The part of the engine start (session, account, contract) that is running, and since when; `undefined` when none is. */
@@ -210,9 +215,13 @@ export const useEngineStep = () =>
 
 let sessionPromise: Promise<AztecSession> | undefined
 
+/** The fee arrangement of each session; the session's own `fee` is only a guard when an FPC pays (see `sessionFee`). */
+const feeSetups = new WeakMap<AztecSession, FeeSetup>()
+
 /**
- * One wallet per page: `connectAztec` of the SDK, except that the account's keys come from (and go to) localStorage, so a
- * voter keeps one Aztec address across visits. The account is initializerless: nothing is deployed and nothing is paid.
+ * One wallet per page: `connectAztec` of the SDK. Its `address` is a throwaway account made for this page, used for reads only
+ * (simulating views) and never kept: no Aztec account is stored in this browser. Transactions are sent from accounts of their own
+ * (`createTransactionAccount`). The accounts are initializerless: nothing is deployed and nothing is paid.
  * Transactions are proved in the browser (`proverEnabled`); a public network rejects unproven ones.
  */
 export function getSession(): Promise<AztecSession> {
@@ -221,19 +230,20 @@ export function getSession(): Promise<AztecSession> {
   return sessionPromise
 }
 
+/** A fresh account on the wallet: random keys, never stored. */
+async function freshAccount(wallet: EmbeddedWallet) {
+  const { Fq, Fr } = await import('@aztec-labs/foundation/curves/bn254')
+  return wallet.createSchnorrInitializerlessAccount(Fr.random(), Fr.random(), Fq.random())
+}
+
 async function createSession(): Promise<AztecSession> {
   setEngineStep('Starting the Aztec engine')
-  const [{ createAztecNodeClient }, { SponsoredFeePaymentMethod }, { getContractInstanceFromInstantiationParams }, { Fq, Fr }, { SPONSORED_FPC_SALT }, { SponsoredFPCContract }, { EmbeddedWallet }, { openTmpStore }] =
-    await Promise.all([
-      import('@aztec-labs/aztec.js/node'),
-      import('@aztec-labs/aztec.js/fee'),
-      import('@aztec-labs/aztec.js/contracts'),
-      import('@aztec-labs/foundation/curves/bn254'),
-      import('@aztec-labs/constants'),
-      import('@aztec-labs/noir-contracts.js/SponsoredFPC'),
-      import('@aztec-labs/wallets/embedded'),
-      import('@aztec-labs/kv-store/sqlite-opfs'),
-    ])
+  const [{ createAztecNodeClient }, { EmbeddedWallet }, { openTmpStore }, { connectFee, sessionFee }] = await Promise.all([
+    import('@aztec-labs/aztec.js/node'),
+    import('@aztec-labs/wallets/embedded'),
+    import('@aztec-labs/kv-store/sqlite-opfs'),
+    import('./fee'),
+  ])
 
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   // `ephemeral` covers only the wallet DB: in the browser the PXE still opens the origin's persistent OPFS store, which
@@ -242,41 +252,73 @@ async function createSession(): Promise<AztecSession> {
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true, store: await openTmpStore(true) } })
   nameNonErrorRejections(wallet)
   try {
-    let stored: StoredAccount | undefined
-    try {
-      stored = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? 'null') ?? undefined
-    } catch {
-      stored = undefined
-    }
-    if (!stored) {
-      stored = { secret: Fr.random().toString(), salt: Fr.random().toString(), signingKey: Fq.random().toString() }
-      localStorage.setItem(ACCOUNT_KEY, JSON.stringify(stored))
-    }
+    // An earlier version kept one persistent account here; nothing uses it any more.
+    localStorage.removeItem(ACCOUNT_KEY)
     setEngineStep('Creating your Aztec account')
-    const account = await wallet.createSchnorrInitializerlessAccount(
-      Fr.fromHexString(stored.secret),
-      Fr.fromHexString(stored.salt),
-      Fq.fromHexString(stored.signingKey),
-    )
-    const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, { salt: new Fr(SPONSORED_FPC_SALT) })
-    await wallet.registerContract(fpc, SponsoredFPCContract.artifact)
+    const reader = await freshAccount(wallet)
+    const setup = await connectFee(wallet, node, reader.address)
 
-    return {
+    const session: AztecSession = {
       node,
       wallet,
-      address: account.address,
-      fee: { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) },
+      address: reader.address,
+      fee: sessionFee(setup),
       rollupVersion: await node.getVersion(),
       l1ChainId: await node.getChainId(),
       stop: () => wallet.stop(),
     }
+    feeSetups.set(session, setup)
+    return session
   } catch (error) {
     await wallet.stop()
     throw error
   }
 }
 
-let clientPromise: Promise<CrispAztec> | undefined
+/**
+ * The account of ONE sponsored transaction: made fresh, before the transaction (a registration's ZKPassport proof is bound to its
+ * address, so it is needed before the proof is asked for), and used for that transaction only. A cast is authorized by the slot's
+ * key, a registration binds its sender only inside the transaction, so nothing ties the account to the voter or to another
+ * transaction: not the fee ticket (asked for this account alone), not the address. It is never stored or logged.
+ */
+export type TransactionAccount = {
+  address: AztecAddress
+  /**
+   * The ticket of this account's transaction, kept so that a retry (the same account, the same proof) reuses it while it lives: the
+   * server issues one ticket at a time per credential and answers 429 "still valid" to a second request. Clear `held.ticket` when the
+   * chain says it was spent (`isTicketSpent`).
+   */
+  held: HeldTicket
+  /**
+   * The poll contract as this account sends it, and `pay`: asks the CRISP server for this transaction's ticket (for `request` and this
+   * account only) and arms the client with it. Call `pay` once, when the credential exists and BEFORE the transaction is built: the
+   * ticket fixes the gas limits the transaction declares, and the same ticket pays its simulation and its send.
+   */
+  transaction: () => { client: DeployedCrispAztec; pay: (request: TicketRequest) => Promise<void> }
+}
+
+export async function createTransactionAccount(): Promise<TransactionAccount> {
+  const [session, base, { feeForTransaction, sessionFee }] = await Promise.all([getSession(), getClient(), import('./fee')])
+  const account = await freshAccount(session.wallet)
+  const setup = feeSetups.get(session)!
+  const held: HeldTicket = {}
+  return {
+    address: account.address,
+    held,
+    transaction: () => {
+      // The client keeps this session object: `pay` sets its `fee` before anything is sent (until then it is the setup's guard).
+      const sender: AztecSession = { ...session, address: account.address, fee: sessionFee(setup) }
+      return {
+        client: base.withSession(sender),
+        pay: async (request) => {
+          sender.fee = await feeForTransaction(setup, account.address, request, held)
+        },
+      }
+    },
+  }
+}
+
+let clientPromise: Promise<DeployedCrispAztec> | undefined
 
 /** The `crisp_aztec` contract as a voter's session calls it. */
 export function getClient(): Promise<CrispAztec> {
