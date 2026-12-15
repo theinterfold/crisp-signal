@@ -1,16 +1,72 @@
 import type { CircuitBundle, CircuitPreset } from '@crisp-e3/sdk'
 import { loadCrispSdk } from './aztec'
 
-const CIRCUITS: Record<number, { preset: CircuitPreset; load: () => Promise<{ loadCircuits: () => Promise<CircuitBundle> }> }> = {
+/*
+ * A ballot is proved with the circuits of the BFV parameter set its poll names (`E3.paramSet`, which Interfold binds to the committee's
+ * key): a ballot proved with another preset's circuits is rejected by `cast`, which pins one pair of verification keys per deployment.
+ *
+ *   paramSet 4  insecure-64   Sepolia's ciphernodes. Proves in about 12 s in a browser.
+ *   paramSet 3  secure-8192   production. Proves in about 25 to 40 s on a desktop browser and needs 6 to 8 GB of memory (`bench/`), more
+ *                             than a phone's browser has: those polls are voted in the CRISP mobile app, which proves natively.
+ */
+const CIRCUITS: Readonly<Record<number, { preset: CircuitPreset; load: () => Promise<{ loadCircuits: () => Promise<CircuitBundle> }> }>> = {
   4: { preset: 'insecure-64', load: () => import('@crisp-e3/sdk/insecure-64') },
   3: { preset: 'secure-8192', load: () => import('@crisp-e3/sdk/secure-8192') },
 }
 let loading: { preset: CircuitPreset; done: Promise<void> } | undefined
 
+export const MOBILE_APP_URL = 'https://github.com/theinterfold/crisp-mobile/releases'
+
+/** The preset a poll of this parameter set is proved with, or undefined when this app has no circuits for it. */
+export const presetOf = (paramSet: number): CircuitPreset | undefined => CIRCUITS[paramSet]?.preset
+
+/** The part of the browser the large preset's fit depends on. */
+export type Device = {
+  /** A phone or tablet browser: its tab is stopped long before the secure-8192 prover's several GB. */
+  mobile: boolean
+  /** `navigator.deviceMemory` in GB (Chromium only, 8 means "8 or more"); undefined when the browser does not say. */
+  memoryGb?: number
+  /** Cross-origin isolated pages have SharedArrayBuffer: bb.js proves on all cores; without it, on one thread. */
+  isolated: boolean
+}
+
+/** Memory (GB) a desktop browser needs for secure-8192: 5.8 GiB peak in Chrome, 7.5 GiB in Safari (`bench/`). */
+const SECURE_MIN_MEMORY_GB = 8
+
+export function currentDevice(): Device {
+  const nav = navigator as Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } }
+  // iPadOS reports a Mac user agent; a Mac has no touch screen.
+  const touchMac = /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1
+  return {
+    // Any one signal is enough: Chromium on an Android tablet reports `userAgentData.mobile === false` with an `Android` user agent.
+    mobile: nav.userAgentData?.mobile === true || /iPhone|iPad|iPod|Android/.test(nav.userAgent) || touchMac,
+    memoryGb: nav.deviceMemory,
+    isolated: typeof crossOriginIsolated === 'boolean' && crossOriginIsolated,
+  }
+}
+
+/**
+ * Why a ballot of this parameter set cannot be made in this browser, in words for the voter; undefined when it can. Checked before
+ * anything is registered or proved, so a voter is not sent through minutes of proving that cannot finish.
+ */
+export function ballotBlocker(paramSet: number, device: Device = currentDevice()): string | undefined {
+  const preset = presetOf(paramSet)
+  if (!preset) return `This poll uses parameter set ${paramSet}, which this app has no circuits for.`
+  if (preset !== 'secure-8192') return undefined
+  if (device.mobile) {
+    return `This poll uses the production parameter set, whose ballots need about 6 GB of memory to prove: more than a phone's browser has. Vote in the CRISP mobile app (${MOBILE_APP_URL}), or open this page on a computer.`
+  }
+  if (device.memoryGb !== undefined && device.memoryGb < SECURE_MIN_MEMORY_GB) {
+    return `This poll uses the production parameter set, whose ballots need about 6 GB of memory to prove; this browser reports ${device.memoryGb} GB. Open this page on a computer with more memory, or vote in the CRISP mobile app (${MOBILE_APP_URL}).`
+  }
+  return undefined
+}
+
 /** Installs the circuits of a round's parameter set, once per session. */
 export async function ensureCircuits(paramSet: number) {
+  const blocker = ballotBlocker(paramSet)
+  if (blocker) throw new Error(blocker)
   const entry = CIRCUITS[paramSet]
-  if (!entry) throw new Error(`This poll uses parameter set ${paramSet}, which this app has no circuits for.`)
   const { registeredPreset, setCircuits } = await loadCrispSdk()
   const active = registeredPreset() ?? loading?.preset
   // Proving against circuits of another preset produces ballots the verifier rejects.
@@ -29,4 +85,15 @@ export async function ensureCircuits(paramSet: number) {
       }),
   }
   await loading.done
+}
+
+/**
+ * Frees the base-proof prover's WASM instance once a secure-8192 ballot is proved. Its memory grows to several GB and WASM memory is
+ * never returned, while the Aztec transaction proof that follows needs its own instance; both alive at once is what a browser cannot
+ * hold. The next ballot starts a new instance (its SRS comes from bb.js's cache). insecure-64 keeps its small instance.
+ */
+export async function releaseBallotProver(paramSet: number) {
+  if (presetOf(paramSet) !== 'secure-8192') return
+  const { destroyBBApi } = await loadCrispSdk()
+  destroyBBApi()
 }

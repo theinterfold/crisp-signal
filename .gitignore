@@ -6,3 +6,4 @@ app/dist/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+app/dist-bench/

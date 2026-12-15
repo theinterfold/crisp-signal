@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ballotBlocker, currentDevice, presetOf } from './circuits'
+
+const sdk = vi.hoisted(() => {
+  const state = { preset: null as string | null, loads: [] as string[], destroyed: 0 }
+  return {
+    state,
+    module: {
+      registeredPreset: () => state.preset,
+      setCircuits: (bundle: { preset: string }) => {
+        state.preset = bundle.preset
+      },
+      destroyBBApi: () => {
+        state.destroyed += 1
+      },
+    },
+  }
+})
+
+vi.mock('./aztec', () => ({ loadCrispSdk: async () => sdk.module }))
+vi.mock('@crisp-e3/sdk/insecure-64', () => ({
+  loadCircuits: async () => {
+    sdk.state.loads.push('insecure-64')
+    return { preset: 'insecure-64' }
+  },
+}))
+vi.mock('@crisp-e3/sdk/secure-8192', () => ({
+  loadCircuits: async () => {
+    sdk.state.loads.push('secure-8192')
+    return { preset: 'secure-8192' }
+  },
+}))
+
+const desktop = { mobile: false, isolated: true }
+
+describe('the circuits of a parameter set', () => {
+  it('maps Interfold paramSet 4 to insecure-64 and 3 to secure-8192', () => {
+    expect(presetOf(4)).toBe('insecure-64')
+    expect(presetOf(3)).toBe('secure-8192')
+    expect(presetOf(0)).toBeUndefined()
+    expect(presetOf(5)).toBeUndefined()
+  })
+
+  it('refuses a parameter set it has no circuits for', () => {
+    expect(ballotBlocker(5, desktop)).toMatch(/parameter set 5.*no circuits/)
+    expect(ballotBlocker(0, desktop)).toMatch(/parameter set 0/)
+  })
+
+  it('lets insecure-64 prove on any device', () => {
+    expect(ballotBlocker(4, desktop)).toBeUndefined()
+    expect(ballotBlocker(4, { mobile: true, memoryGb: 2, isolated: false })).toBeUndefined()
+  })
+
+  it('keeps secure-8192 off phones and off browsers that report too little memory', () => {
+    expect(ballotBlocker(3, desktop)).toBeUndefined()
+    expect(ballotBlocker(3, { ...desktop, memoryGb: 8 })).toBeUndefined()
+    expect(ballotBlocker(3, { mobile: true, isolated: true })).toMatch(/mobile app/)
+    expect(ballotBlocker(3, { ...desktop, memoryGb: 4 })).toMatch(/4 GB/)
+  })
+})
+
+// `ensureCircuits` keeps the load in flight at module level; each test starts from a fresh module.
+const fresh = async () => {
+  vi.resetModules()
+  return import('./circuits')
+}
+
+describe('ensureCircuits', () => {
+  beforeEach(() => {
+    sdk.state.preset = null
+    sdk.state.loads.length = 0
+    sdk.state.destroyed = 0
+  })
+
+  it('loads the preset of the poll, once', async () => {
+    const { ensureCircuits } = await fresh()
+    await ensureCircuits(3)
+    await ensureCircuits(3)
+    expect(sdk.state.loads).toEqual(['secure-8192'])
+    expect(sdk.state.preset).toBe('secure-8192')
+  })
+
+  it('never proves with the circuits of another preset', async () => {
+    const { ensureCircuits } = await fresh()
+    await ensureCircuits(4)
+    await expect(ensureCircuits(3)).rejects.toThrow(/insecure-64 are loaded; reload the page/)
+    expect(sdk.state.loads).toEqual(['insecure-64'])
+  })
+
+  it('throws for an unknown parameter set before loading anything', async () => {
+    const { ensureCircuits } = await fresh()
+    await expect(ensureCircuits(7)).rejects.toThrow(/parameter set 7/)
+    expect(sdk.state.loads).toEqual([])
+  })
+})
+
+describe('releaseBallotProver', () => {
+  beforeEach(() => {
+    sdk.state.destroyed = 0
+  })
+
+  it('frees the prover of a secure-8192 ballot only', async () => {
+    const { releaseBallotProver } = await fresh()
+    await releaseBallotProver(4)
+    expect(sdk.state.destroyed).toBe(0)
+    await releaseBallotProver(3)
+    expect(sdk.state.destroyed).toBe(1)
+  })
+})
+
+describe('currentDevice', () => {
+  const as = (navigator: object) => {
+    vi.stubGlobal('navigator', navigator)
+    return currentDevice().mobile
+  }
+
+  it('treats any one mobile signal as a phone or tablet', () => {
+    expect(as({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 0, userAgentData: { mobile: false } })).toBe(false)
+    expect(as({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Tablet)', maxTouchPoints: 5, userAgentData: { mobile: false } })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', userAgentData: { mobile: true } })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 5 })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', maxTouchPoints: 5 })).toBe(true)
+  })
+})

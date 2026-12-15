@@ -204,7 +204,8 @@ SDK and the CRISP SDK are dynamic imports, so even `import`ing `lib/vote.ts` pul
 reads Ethereum only: its rows no longer show voter and input counts, which come from Aztec's logs on the poll's own page.
 When a poll page opens for a poll that is open or about to open it prepares the prover in the background
 (`lib/warmup.ts`), once and without proving: the Aztec session (wallet and PXE), the base circuits with bb.js's workers
-and 2^21-point SRS (started by computing the circuits' verification keys), and the staging pass's SRS. The vote, mask and
+and 2^21-point SRS (started by computing the circuits' verification keys; for a secure-8192 poll only the circuits and the SRS
+download, since the instance that computes those keys takes gigabytes), and the staging pass's SRS. The vote, mask and
 registration flows reuse those objects, so the first proof starts without that wait. Hosting must keep sending the
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers bb.js's threads need.
 
@@ -230,6 +231,40 @@ server.
 Creating a poll costs the Interfold fee in Sepolia MockUSDC (about 22 USDC for a one-day poll with
 the Minimum committee); the create page links the testnet faucet. A poll's voting window must open
 after the committee's key setup (about 40 minutes) and last at least an hour.
+
+### Parameter sets
+
+A poll's BFV parameter set (`E3.paramSet`, read from Interfold) names the circuits its ballots are proved with
+(`lib/circuits.ts`): set 4 is `insecure-64` (the Sepolia ciphernodes), set 3 is `secure-8192` (production). A
+`CrispAztec` deployment pins one pair of verification-key hashes, so it serves the polls of one set; the app checks, right after
+proving and before it spends a staging pass, that its proofs' keys hash to what the deployed contract holds. A poll of a set the
+app has no circuits for is refused before anything is registered or proved.
+
+A secure-8192 ballot is large: its ciphertext is 369 kB (1.3 kB for insecure-64), and the two base proofs take 25 to 40 s and
+6 to 8 GB of memory in a desktop browser (measurements below), which no phone's browser has. The poll page therefore tells phone
+and low-memory browsers to use the CRISP mobile app for such a poll, which proves natively, instead of letting them register and
+fail while proving. After the base proofs the prover's WASM instance is destroyed so the Aztec transaction proof does not run on
+top of it.
+
+Measured on an M-series Mac (30 threads, loaded by other jobs, so read the times as upper bounds), production build, cross-origin
+isolated, one ballot (vote) = encrypt, the two base proofs, local verification; a staging pass is a further 1.7 to 1.9 s. "Cold" includes
+the 128 MiB SRS download and bb.js start; "warm" is a second ballot in the same page:
+
+| Browser | Set | Cold: base proofs | Warm: base proofs | Verify | Peak memory (all browser processes) |
+| --- | --- | --- | --- | --- | --- |
+| Chrome 158 | insecure-64 | 13 s | | 0.5 s | 2.9 GiB |
+| Chrome 158 | secure-8192 | 35 to 36 s | 23 to 28 s | 4.4 to 5 s | 5.7 to 5.8 GiB (largest process 5.1) |
+| WebKit (Safari 27.2 engine) | insecure-64 | 11.5 s | | 0.5 s | 3.1 GiB |
+| WebKit (Safari 27.2 engine) | secure-8192 | 40 s | 28 to 29 s | 5.3 to 7.4 s | 7.5 to 7.9 GiB (largest process 7.5) |
+
+After `destroyBBApi()` Chrome returned from 5.2 to 1.9 GiB within 20 s (WASM memory is freed when the instance is collected, not at
+once). I could not measure a phone's browser: the iOS simulator's Safari did not answer `simctl openurl` on this host. With a 5 to 8 GB
+peak a phone's tab is not expected to survive, hence the mobile-app redirect.
+
+`app/bench/` measures this in a real browser (`npm i --no-save playwright && npx playwright install webkit`; then
+`npx vite build -c bench/vite.config.ts`, `npx vite preview -c bench/vite.config.ts` and `node bench/run.mjs chromium|webkit secure-8192`).
+`SECURE_PROVING=1 npx vitest run secureBallot` proves and verifies a secure-8192 vote, re-vote and mask in Node, against the verification
+key hashes a deployment is configured with (`src/lib/secureBallot.proving.test.ts`).
 
 Voting is real in-browser proving (Aztec private kernel proofs, then the ballot's two base proofs (encryption and ballot rules)): expect a
 minute or more per transaction, and keep the tab open. So is registering.
