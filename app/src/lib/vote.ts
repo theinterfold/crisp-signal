@@ -8,6 +8,7 @@ import { interfoldAbi } from './abi'
 import { getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys } from './aztec'
 import { stagingCounterKey } from './backup'
 import { ensureCircuits, releaseBallotProver } from './circuits'
+import { assertDeployedForPreset, readDeployedVkHashes, type DeployedVkHashes } from './vkHashes'
 import { publicClient } from './chain'
 import { findLanded, retryLostRace, stageWithRetries } from './stagingRetry'
 import { warmUp } from './warmup'
@@ -133,7 +134,8 @@ async function isSignedBy(digest: Hex, compact: Hex, signer: Address): Promise<b
 }
 
 type BuildCastArgs = {
-  client: CrispAztec
+  /** What the contract was deployed with (`readDeployedVkHashes`), read before proving so that no proof is lost to a failed read. */
+  deployedVkHashes: DeployedVkHashes
   e3Id: bigint
   /** The poll's BFV parameter set: it names the circuits the ballot is proved with (`ensureCircuits`). */
   paramSet: number
@@ -155,21 +157,6 @@ type BuildCastArgs = {
   /** Omit for a mask. */
   vote?: { option: number; signer: Hex }
   onProgress: (progress: VoteProgress) => void
-}
-
-/**
- * `cast` accepts only proofs whose verification keys hash to the two values the contract was deployed with, one pair per BFV preset
- * (`Config.{encryption,crisp}_vk_hash`). A poll whose preset does not match its Aztec deployment is found here, with the proofs just made,
- * not after staging (which spends a pass) and the transaction.
- */
-async function assertDeployedForPreset(client: CrispAztec, proofs: { encryption: { vkHash: string }; crisp: { vkHash: string } }) {
-  const { result } = await client.contract.methods.get_config().simulate({ from: client.session.address })
-  const deployed = result as { encryption_vk_hash: bigint | string; crisp_vk_hash: bigint | string }
-  if (BigInt(deployed.encryption_vk_hash) !== BigInt(proofs.encryption.vkHash) || BigInt(deployed.crisp_vk_hash) !== BigInt(proofs.crisp.vkHash)) {
-    throw new Error(
-      "The circuits this poll's parameter set is proved with are not the ones its Aztec contract was deployed for, so the contract would reject the ballot. Nothing was staged or sent.",
-    )
-  }
 }
 
 /**
@@ -221,7 +208,7 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
     // Before the staging pass and the transaction proof make their own WASM instances (see `releaseBallotProver`).
     await releaseBallotProver(args.paramSet)
   }
-  await assertDeployedForPreset(args.client, result)
+  assertDeployedForPreset(args.deployedVkHashes, result)
 
   const pi = result.crisp.publicInputs.map((value) => BigInt(value))
   if (pi.length !== 10) throw new Error(`The ballot proof has ${pi.length} public inputs, expected 10`)
@@ -402,11 +389,13 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
     throw new Error('The slot does not belong to the key this browser holds.')
   }
 
-  const [client, deployment, server, e3] = await Promise.all([
-    getClient(),
+  const clientReady = getClient()
+  const [client, deployment, server, e3, deployedVkHashes] = await Promise.all([
+    clientReady,
     loadDeployment(),
     loadServerConfig(),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3', args: [e3Id] }),
+    clientReady.then(readDeployedVkHashes),
   ])
   const round = await client.getRound(e3Id)
   if (!round) throw new Error('The round is not open on Aztec yet.')
@@ -438,7 +427,7 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
       headIndex = head?.index
       const census = attempt === 1 ? initialCensus : await fetchCensus(client, e3Id, initialCensus.leaves.length)
       const args = await buildCast({
-        client,
+        deployedVkHashes,
         paramSet: e3.paramSet,
         e3Id,
         slot,

@@ -210,9 +210,9 @@ the create page adds the wallet stack; a poll page loads the Aztec stack, the CR
 SDK and the CRISP SDK are dynamic imports, so even `import`ing `lib/vote.ts` pulls in none of them). The list therefore
 reads Ethereum only: its rows no longer show voter and input counts, which come from Aztec's logs on the poll's own page.
 When a poll page opens for a poll that is open or about to open it prepares the prover in the background
-(`lib/warmup.ts`), once and without proving: the Aztec session (wallet and PXE), the base circuits with bb.js's workers
-and 2^21-point SRS (started by computing the circuits' verification keys; for a secure-8192 poll only the circuits and the SRS
-download, since the instance that computes those keys takes gigabytes), and the staging pass's SRS. The vote, mask and
+(`lib/warmup.ts`), once and without proving: the Aztec session (wallet and PXE), the base circuits (for insecure-64 also bb.js's workers
+and 2^21-point SRS, started by computing the circuits' verification keys; for a secure-8192 poll only the circuits, since the instance
+that computes those keys takes gigabytes and the 128 MiB SRS is fetched with the first proof), and the staging pass's SRS. The vote, mask and
 registration flows reuse those objects, so the first proof starts without that wait. Hosting must keep sending the
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers bb.js's threads need.
 

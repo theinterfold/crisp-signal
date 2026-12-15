@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ballotBlocker, currentDevice, presetOf } from './circuits'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ballotBlocker, currentDevice, MOBILE_APP_URL, presetOf } from './circuits'
 
 const sdk = vi.hoisted(() => {
   const state = { preset: null as string | null, loads: [] as string[], destroyed: 0 }
@@ -17,6 +17,13 @@ const sdk = vi.hoisted(() => {
   }
 })
 
+// The network of the build: `ensureCircuits` refuses polls of any other parameter set, so each test names the one it runs on.
+const net = vi.hoisted(() => ({ paramSet: 4 }))
+vi.mock('../config', () => ({
+  get PARAM_SET() {
+    return net.paramSet
+  },
+}))
 vi.mock('./aztec', () => ({ loadCrispSdk: async () => sdk.module }))
 vi.mock('@crisp-e3/sdk/insecure-64', () => ({
   loadCircuits: async () => {
@@ -31,7 +38,10 @@ vi.mock('@crisp-e3/sdk/secure-8192', () => ({
   },
 }))
 
-const desktop = { mobile: false, isolated: true }
+const desktop = { mobile: false }
+// The parameter set the build's network runs (`PARAM_SET`): 4 on testnet, 3 on mainnet.
+const TESTNET = 4
+const MAINNET = 3
 
 describe('the circuits of a parameter set', () => {
   it('maps Interfold paramSet 4 to insecure-64 and 3 to secure-8192', () => {
@@ -42,20 +52,29 @@ describe('the circuits of a parameter set', () => {
   })
 
   it('refuses a parameter set it has no circuits for', () => {
-    expect(ballotBlocker(5, desktop)).toMatch(/parameter set 5.*no circuits/)
-    expect(ballotBlocker(0, desktop)).toMatch(/parameter set 0/)
+    expect(ballotBlocker(5, desktop, TESTNET)?.message).toMatch(/parameter set 5.*no circuits/)
+    expect(ballotBlocker(0, desktop, TESTNET)?.message).toMatch(/parameter set 0/)
   })
 
-  it('lets insecure-64 prove on any device', () => {
-    expect(ballotBlocker(4, desktop)).toBeUndefined()
-    expect(ballotBlocker(4, { mobile: true, memoryGb: 2, isolated: false })).toBeUndefined()
+  it('lets insecure-64 prove on any device of the testnet build', () => {
+    expect(ballotBlocker(4, desktop, TESTNET)).toBeUndefined()
+    expect(ballotBlocker(4, { mobile: true, memoryGb: 2 }, TESTNET)).toBeUndefined()
   })
 
-  it('keeps secure-8192 off phones and off browsers that report too little memory', () => {
-    expect(ballotBlocker(3, desktop)).toBeUndefined()
-    expect(ballotBlocker(3, { ...desktop, memoryGb: 8 })).toBeUndefined()
-    expect(ballotBlocker(3, { mobile: true, isolated: true })).toMatch(/mobile app/)
-    expect(ballotBlocker(3, { ...desktop, memoryGb: 4 })).toMatch(/4 GB/)
+  it('refuses a poll of another network\'s parameter set, so mainnet never encrypts under insecure-64', () => {
+    expect(ballotBlocker(4, desktop, MAINNET)?.message).toMatch(/parameter set 4.*runs set 3/)
+    expect(ballotBlocker(3, desktop, TESTNET)?.message).toMatch(/parameter set 3.*runs set 4/)
+  })
+
+  it('keeps secure-8192 off phones and off browsers that report too little memory, pointing to the mobile app', () => {
+    expect(ballotBlocker(3, desktop, MAINNET)).toBeUndefined()
+    expect(ballotBlocker(3, { ...desktop, memoryGb: 8 }, MAINNET)).toBeUndefined()
+    const phone = ballotBlocker(3, { mobile: true }, MAINNET)
+    expect(phone?.message).toMatch(/mobile app/)
+    expect(phone?.href).toBe(MOBILE_APP_URL)
+    const small = ballotBlocker(3, { ...desktop, memoryGb: 4 }, MAINNET)
+    expect(small?.message).toMatch(/reports 4 GB.*needs 8 or more/)
+    expect(small?.href).toBe(MOBILE_APP_URL)
   })
 })
 
@@ -73,6 +92,7 @@ describe('ensureCircuits', () => {
   })
 
   it('loads the preset of the poll, once', async () => {
+    net.paramSet = 3
     const { ensureCircuits } = await fresh()
     await ensureCircuits(3)
     await ensureCircuits(3)
@@ -80,14 +100,17 @@ describe('ensureCircuits', () => {
     expect(sdk.state.preset).toBe('secure-8192')
   })
 
-  it('never proves with the circuits of another preset', async () => {
+  it('never proves with the circuits of another preset, even if the network were to change under it', async () => {
     const { ensureCircuits } = await fresh()
+    net.paramSet = 4
     await ensureCircuits(4)
+    net.paramSet = 3
     await expect(ensureCircuits(3)).rejects.toThrow(/insecure-64 are loaded; reload the page/)
     expect(sdk.state.loads).toEqual(['insecure-64'])
   })
 
   it('throws for an unknown parameter set before loading anything', async () => {
+    net.paramSet = 4
     const { ensureCircuits } = await fresh()
     await expect(ensureCircuits(7)).rejects.toThrow(/parameter set 7/)
     expect(sdk.state.loads).toEqual([])
@@ -109,6 +132,10 @@ describe('releaseBallotProver', () => {
 })
 
 describe('currentDevice', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   const as = (navigator: object) => {
     vi.stubGlobal('navigator', navigator)
     return currentDevice().mobile
