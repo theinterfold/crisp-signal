@@ -171,9 +171,9 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 | Variable | Purpose |
 |---|---|
 | `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
-| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_RPC_URL` (default publicnode), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
+| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (local development only, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
 | `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x9a4cFc4df48328c5c7212C88984BD75D8281A869` (redeployed empty on 2026-12-10; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
-| `VITE_SEPOLIA_RPC_URL` | Testnet build: Ethereum reads |
+| `VITE_L1_RPC_URL` | Optional, local development only: Ethereum reads through this endpoint instead of the CRISP server's (see below) |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
 | `VITE_AZTEC_EXPLORER_URL` | Block explorer Aztec transactions and contracts link to (default `https://testnet.aztecscan.xyz`, Aztec-Scan's testnet instance: `/tx-effects/<hash>`, `/contracts/instances/<address>`) |
@@ -182,6 +182,16 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 | `VITE_IPFS_GATEWAY` | Reads poll metadata |
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional: adds WalletConnect to the wallet modal (poll creators only) |
+
+**Ethereum reads go through the CRISP server**, not a provider: the public client and wagmi's read transport use `<server URL>/chain/rpc`,
+a read-only, allowlisted JSON-RPC endpoint, so the bundle carries no RPC key (and `VITE_SEPOLIA_RPC_URL` is gone). The server answers only
+for the contracts in its `INDEX_CONTRACTS` (and Multicall3 calls whose targets are all among them), so the server of a network must list
+every contract the app reads: **the board, the CRISP program, the Interfold, the ciphernode registry and the fee token** (testnet also the
+faucet, for the create page's gas estimate). **The mainnet server's `INDEX_CONTRACTS` must list the mainnet board, program, Interfold,
+registry and fee token (USDS).** The app calls `eth_call` (also inside `aggregate3`), `eth_getLogs`, `eth_getBlockByNumber`,
+`eth_blockNumber`, `eth_chainId`, `eth_getBalance`, `eth_getTransactionCount`, `eth_estimateGas`, `eth_gasPrice`,
+`eth_maxPriorityFeePerGas`, `eth_feeHistory`, `eth_getTransactionReceipt` and `eth_getTransactionByHash`, all served. Transactions
+are sent by the user's wallet, never through this endpoint.
 
 The Aztec contract's address is read from the board (`CRISP_PROGRAM().l2Program()`), and the CRISP
 server's config is checked against it. Only the create page (and a failed poll's
