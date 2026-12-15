@@ -1,11 +1,12 @@
 import type { Hex } from 'viem'
 
 /**
- * What this browser keeps for a voter and cannot rebuild: the Aztec account, the slot key of each poll, and how many staging passes
+ * What this browser keeps for a voter and cannot rebuild: the slot key of each poll, and how many staging passes
  * each slot key has used in each poll (one counter per poll, because each poll has one slot key). The server accepts a pass counter
  * once, so a restore that forgot the counters would stage with spent ones and be refused (`The staging pass was already used`) until it
  * had walked past all of them.
  */
+/** The persistent Aztec account earlier versions kept. Nothing uses it any more (every transaction is sent from a fresh account): it is erased on load and not backed up. */
 export const ACCOUNT_KEY = 'crisp-signal:aztec-account:v1'
 export const SLOT_KEY_PREFIX = 'crisp-signal:slot-key:v1:'
 export const STAGING_COUNTER_PREFIX = 'crisp-signal:staging-counter:v1:'
@@ -19,10 +20,6 @@ const HEX_32 = /^0x[0-9a-fA-F]{64}$/
 // What the keys must be, so a file that passes is one the app can use: viem refuses an out-of-range private key when the page renders, and
 // `Fr`/`Fq.fromHexString` throw when the Aztec session starts, and neither is repaired by reloading.
 const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
-/** BN254's scalar field: Aztec's `Fr`. */
-const FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
-/** BN254's base field, Grumpkin's scalar field: Aztec's `Fq`. */
-const FQ_MODULUS = 21888242871839275222246405745257275088696311157297823662689037894645226208583n
 const isHexBelow = (value: unknown, bound: bigint, nonZero = false): boolean =>
   typeof value === 'string' && HEX_32.test(value) && BigInt(value) < bound && (!nonZero || BigInt(value) !== 0n)
 const POLL_ID = /^\d+$/
@@ -40,19 +37,20 @@ export function exportSecrets(storage: BackupStorage = localStorage): string {
       if (Number.isInteger(used) && used > 0) stagingCounters[name.slice(STAGING_COUNTER_PREFIX.length)] = used
     }
   }
-  return JSON.stringify({ aztecAccount: JSON.parse(storage.getItem(ACCOUNT_KEY) ?? 'null'), slotKeys, stagingCounters }, null, 2)
+  return JSON.stringify({ slotKeys, stagingCounters }, null, 2)
 }
 
-export type RestoreSummary = { account: boolean; slotKeys: number; stagingCounters: number; conflicts: string[] }
+export type RestoreSummary = { slotKeys: number; stagingCounters: number; conflicts: string[] }
 
 /**
  * Restores a backup made by {@link exportSecrets} into a browser. It never replaces what the browser already holds: a different
- * account or slot key is reported in `conflicts` and kept, because overwriting it could orphan a registration. A staging counter only
+ * slot key is reported in `conflicts` and kept, because overwriting it could orphan a registration. A staging counter only
  * ever moves up (the larger of the two wins), so restoring an old backup cannot make the browser reuse a pass. Backups made before
- * counters were included restore the same way, without them.
+ * counters were included restore the same way, without them; one that carries an Aztec account (`aztecAccount`) restores its slot keys and
+ * counters and ignores the account.
  */
 export function importSecrets(json: string, storage: BackupStorage = localStorage): RestoreSummary {
-  let backup: { aztecAccount?: unknown; slotKeys?: unknown; stagingCounters?: unknown }
+  let backup: { slotKeys?: unknown; stagingCounters?: unknown }
   try {
     backup = JSON.parse(json)
   } catch {
@@ -60,7 +58,7 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
   }
   if (typeof backup !== 'object' || backup === null || Array.isArray(backup)) throw new Error('This is not a backup file.')
 
-  const summary: RestoreSummary = { account: false, slotKeys: 0, stagingCounters: 0, conflicts: [] }
+  const summary: RestoreSummary = { slotKeys: 0, stagingCounters: 0, conflicts: [] }
   const records = (value: unknown, what: string): [string, unknown][] => {
     if (value === undefined || value === null) return []
     if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`The backup's ${what} are malformed.`)
@@ -77,23 +75,7 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
     }
     return [BigInt(id).toString(), used] as const
   })
-  const account = backup.aztecAccount
-  if (account !== undefined && account !== null) {
-    const stored = account as { secret?: unknown; salt?: unknown; signingKey?: unknown }
-    if (typeof account !== 'object' || !isHexBelow(stored.secret, FR_MODULUS) || !isHexBelow(stored.salt, FR_MODULUS) || !isHexBelow(stored.signingKey, FQ_MODULUS, true)) {
-      throw new Error("The backup's Aztec account is malformed.")
-    }
-  }
-
-  if (account !== undefined && account !== null) {
-    const existing = storage.getItem(ACCOUNT_KEY)
-    if (existing === null) {
-      storage.setItem(ACCOUNT_KEY, JSON.stringify(account))
-      summary.account = true
-    } else if (JSON.stringify(JSON.parse(existing)) !== JSON.stringify(account)) {
-      summary.conflicts.push('the Aztec account')
-    }
-  }
+  // A backup made before the app stopped keeping an Aztec account carries one (`aztecAccount`): it is accepted and ignored, never restored.
   const conflicting = new Set<string>()
   for (const [id, key] of slotKeys) {
     const existing = storage.getItem(slotKeyKey(BigInt(id)))
