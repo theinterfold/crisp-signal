@@ -81,6 +81,8 @@ export async function stageWithRetries<Pass, Attestation>(args: StageWithRetries
           reproved++
           await args.refresh()
           pass = await args.prove(counter)
+          // The refresh and the proof take time: a window that closed meanwhile closes the send too.
+          if (now() >= limit()) throw error
           break
         case 'unknown-root':
           rootDeadline ??= now() + ROOT_WAIT_MS

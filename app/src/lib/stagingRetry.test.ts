@@ -144,6 +144,31 @@ describe('stageWithRetries', () => {
     expect(h.used()).toBe(1)
   })
 
+  it('does not send after a window that closed while the pass was being proved again', async () => {
+    let clock = 0
+    const sent: string[] = []
+    const outcomes: Error[] = [UNKNOWN, STALE]
+    let proofs = 0
+    const run = stageWithRetries({
+      takeCounter: () => 0,
+      // The re-proof (the second) takes 200 s: the root window (3 min) is over when it is done.
+      prove: async () => {
+        proofs++
+        if (proofs === 2) clock += 200_000
+        return `pass-${proofs}`
+      },
+      stage: async (pass) => {
+        sent.push(pass)
+        throw outcomes.shift() ?? new Error('unexpected send')
+      },
+      refresh: async () => {},
+      sleep: async (ms) => void (clock += ms),
+      now: () => clock,
+    })
+    await expect(run).rejects.toBe(STALE)
+    expect(sent).toEqual(['pass-1', 'pass-1'])
+  })
+
   it('reports any other refusal', async () => {
     const invalid = refusal(400, 'The staging pass proof is invalid')
     await expect(harness([invalid]).run()).rejects.toBe(invalid)
