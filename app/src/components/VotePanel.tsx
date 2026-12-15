@@ -183,7 +183,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
       const summary = importSecrets(await file.text())
       const kept = summary.conflicts.length ? ` Kept what this browser already holds for ${summary.conflicts.join(', ')}.` : ''
       setRestored(
-        `Restored ${summary.slotKeys} slot key(s), ${summary.stagingCounters} staging counter(s)${summary.account ? ' and the Aztec account' : ''}. Reload the page.${kept}`,
+        `Restored ${summary.slotKeys} slot key(s), ${summary.stagingCounters} staging counter(s). Reload the page.${kept}`,
       )
     } catch (e) {
       setRestored(errorMessage(e))
@@ -335,7 +335,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
       <p className="muted small">
         {slotKey && (
           <>
-            Your slot key and Aztec account live in this browser only; clearing its storage forfeits this registration.{' '}
+            Your slot key lives in this browser only; clearing its storage forfeits this registration.{' '}
             <button className="link-btn" onClick={() => download('crisp-signal-keys.json', exportSecrets())}>
               Download a backup
             </button>{' '}

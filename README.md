@@ -49,8 +49,8 @@ sequenceDiagram
   page computes it with `nationalityCommitment` of `@crisp-e3/aztec`, and the poll page recomputes it
   from the announced list and refuses to register voters on a mismatch.
 - **Registration** needs a ZKPassport app whose proofs are made with Aztec 6's prover (bb 6), at the
-  circuits release the contract verifies. The browser makes an Aztec account (kept in
-  `localStorage`), asks the ZKPassport app for a `compressed` proof for the contract's domain
+  circuits release the contract verifies. The browser makes a fresh throwaway Aztec account
+  for this registration (never stored), asks the ZKPassport app for a `compressed` proof for the contract's domain
   (`poll.theinterfold.com`), the round's scope (`scopeOf(e3Id)`), the age and nationality rules, and
   the Aztec account bound into the proof, then proves and sends
   `register` / `register_with_age` / `register_with_nationality` / `register_with_age_and_nationality`
@@ -314,7 +314,7 @@ minute or more per transaction, and keep the tab open. So is registering.
   verifies (see `circuitsVersion` in the deployment).
 - Verification trusts ZKPassport's circuits and its certificate registry on Aztec, which ZKPassport administers.
 - Polls that accept mock IDs (dev mode) are open to anyone. Only the testnet board can create them.
-- The Aztec account and the slot keys live in the browser's `localStorage`: clearing it forfeits a
+- The slot keys live in the browser's `localStorage` (no Aztec account is kept): clearing it forfeits a
   registration. The poll page offers a backup download and a restore. A backup carries the staging counters of each poll
   as well as the keys, so a restored browser does not stage with passes the server has already used; restoring never replaces a key
   the browser already holds and never lowers a counter.
