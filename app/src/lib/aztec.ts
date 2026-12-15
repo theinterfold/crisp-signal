@@ -194,7 +194,7 @@ export const slotKeys = {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The Aztec session: an embedded wallet proving client-side, fees paid by the SponsoredFPC (testnet) or the CrispFpc (mainnet, `fee.ts`).
+// The Aztec session: an embedded wallet proving client-side, fees paid by the SponsoredFPC (testnet without a CrispFpc) or the CrispFpc (mainnet, or a testnet with one set; `fee.ts`).
 // Reads use a throwaway account made for this page; every sponsored transaction is sent from a fresh one (`createTransactionAccount`).
 // ---------------------------------------------------------------------------------------------------------------
 

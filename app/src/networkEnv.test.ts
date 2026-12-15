@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mainnetEnvError, mainnetEnvProblems, parseNetwork } from './networkEnv'
+import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './networkEnv'
 
 const complete = {
   VITE_MAINNET_BOARD_ADDRESS: '0x9a4cFc4df48328c5c7212C88984BD75D8281A869',
@@ -54,5 +54,13 @@ describe('mainnetEnvProblems', () => {
     // The fee payer is an Aztec address (32 bytes), never zero.
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_FEE_FPC_ADDRESS: '0x9a4cFc4df48328c5c7212C88984BD75D8281A869' })).toHaveLength(1)
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_FEE_FPC_ADDRESS: `0x${'0'.repeat(64)}` })).toHaveLength(1)
+  })
+})
+
+describe('testnetEnvProblems', () => {
+  it('accepts an unset or valid FPC and flags a malformed one', () => {
+    expect(testnetEnvProblems({})).toEqual([])
+    expect(testnetEnvProblems({ VITE_FEE_FPC_ADDRESS: `0x${'ab'.repeat(32)}` })).toEqual([])
+    expect(testnetEnvProblems({ VITE_FEE_FPC_ADDRESS: '0x1234' })).toHaveLength(1)
   })
 })

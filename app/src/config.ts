@@ -37,7 +37,7 @@ type NetworkConfig = {
   crispServerUrl: string
   /**
    * The `CrispFpc` that pays voters' fees (32-byte Aztec address). Mainnet has no SponsoredFPC, so it is required there; the testnet
-   * is sponsored by Aztec's SponsoredFPC and has none. Its tickets come from `crispServerUrl` (`/voting/remote-input/fee-ticket`).
+   * uses one only when `VITE_FEE_FPC_ADDRESS` is set, else Aztec's SponsoredFPC pays. Its tickets come from `crispServerUrl` (`/voting/remote-input/fee-ticket`).
    */
   feeFpc: Hex | undefined
   /** The Aztec node voters transact through, and the one polls are read from. */
@@ -89,7 +89,7 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     // The running Sepolia deployment (`@interfold/contracts` 0.20.0, `@crisp-e3/sdk` 0.29.0).
     interfold: '0x5611c8aa517FE57D05229Ff94eA37E88b1b8FDDB',
     // The Sepolia board; its CrispAztec (CRISP PR #27) verifies proofs bound to the Aztec network.
-    board: address('VITE_BOARD_ADDRESS', env.VITE_BOARD_ADDRESS || '0x9a4cFc4df48328c5c7212C88984BD75D8281A869'),
+    board: address('VITE_BOARD_ADDRESS', env.VITE_BOARD_ADDRESS || '0x1564dA6aF49A18F0a8E394150d3f4f370F82b084'),
     crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || 'https://private-crisp.theinterfold.com/aztec'),
     // Optional: a CrispFpc on the Aztec testnet turns on the server's fee tickets (as on mainnet); unset, Aztec's SponsoredFPC pays.
     feeFpc: testnetFeeFpc(env.VITE_FEE_FPC_ADDRESS),

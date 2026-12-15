@@ -50,6 +50,12 @@ export function mainnetEnvProblems(env: Record<string, string | undefined>): str
   return problems
 }
 
+/** What is malformed in the optional testnet variables (a typo in `VITE_FEE_FPC_ADDRESS` must fail the build, not the page). */
+export function testnetEnvProblems(env: Record<string, string | undefined>): string[] {
+  const fpc = env.VITE_FEE_FPC_ADDRESS
+  return fpc && !isAztecAddress(fpc) ? [`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address (0x and 64 hex digits, not zero): "${fpc}".`] : []
+}
+
 /** The error a mainnet build with problems fails with. */
 export function mainnetEnvError(problems: string[]): Error {
   return new Error(

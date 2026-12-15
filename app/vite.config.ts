@@ -4,7 +4,7 @@ import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
-import { mainnetEnvError, mainnetEnvProblems, parseNetwork } from './src/networkEnv'
+import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './src/networkEnv'
 
 // bb.js proves with SharedArrayBuffer, which browsers only expose to cross-origin isolated pages.
 // Production hosting must send the same two headers.
@@ -67,14 +67,18 @@ function apiFunctions(): Plugin {
 
 /**
  * A mainnet build (`VITE_NETWORK=mainnet`) needs values of a deployment that may not exist yet (the board, the CRISP server, the
- * ZKPassport domain): fail the build, naming each one, rather than ship an app that throws when it opens.
+ * CrispFpc, the ZKPassport domain): fail the build, naming each one, rather than ship an app that throws when it opens.
  */
 function requireNetworkEnv(): Plugin {
   return {
     name: 'crisp-signal-network-env',
     config(_, { mode }) {
       const env = loadEnv(mode, process.cwd(), 'VITE_')
-      if (parseNetwork(env.VITE_NETWORK) !== 'mainnet') return
+      if (parseNetwork(env.VITE_NETWORK) !== 'mainnet') {
+        const testnetProblems = testnetEnvProblems(env)
+        if (testnetProblems.length > 0) throw new Error(['The testnet build has a malformed variable:', ...testnetProblems.map((p) => `  - ${p}`)].join('\n'))
+        return
+      }
       const problems = mainnetEnvProblems(env)
       if (problems.length > 0) throw mainnetEnvError(problems)
     },

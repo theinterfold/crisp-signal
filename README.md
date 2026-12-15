@@ -165,6 +165,7 @@ $ VITE_NETWORK=mainnet npm run build
 Error: VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incomplete:
   - VITE_MAINNET_BOARD_ADDRESS is not set: it is the CrispSignalAztec board deployed on Ethereum mainnet (...).
   - VITE_MAINNET_CRISP_SERVER_URL is not set: it is the CRISP server in Aztec mode that serves mainnet rounds.
+  - VITE_MAINNET_FEE_FPC_ADDRESS is not set: it is the CrispFpc deployed on Aztec mainnet, which pays voters' fees (...).
   - VITE_MAINNET_ZKPASSPORT_DOMAIN is not set: it is the domain the mainnet CrispAztec contract on Aztec was deployed with (...).
 ```
 
@@ -178,14 +179,14 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 | Variable | Purpose |
 |---|---|
 | `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
-| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (local development only, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
-| `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x9a4cFc4df48328c5c7212C88984BD75D8281A869` (redeployed empty on 2026-12-10; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
+| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_FEE_FPC_ADDRESS`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (local development only, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
+| `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x1564dA6aF49A18F0a8E394150d3f4f370F82b084` (redeployed with the CrispFpc fee-ticket rollout, domain `poll-testnet.theinterfold.com`; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
 | `VITE_L1_RPC_URL` | Optional, local development only: Ethereum reads through this endpoint instead of the CRISP server's (see below) |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
 | `VITE_AZTEC_EXPLORER_URL` | Block explorer Aztec transactions and contracts link to (default `https://testnet.aztecscan.xyz`, Aztec-Scan's testnet instance: `/tx-effects/<hash>`, `/contracts/instances/<address>`) |
 | `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll-testnet.theinterfold.com`) |
-| `VITE_FEE_FPC_ADDRESS` | testnet build, optional: a `CrispFpc` on the Aztec testnet (32-byte address). Set, fees are paid through it with the CRISP server's tickets, as on mainnet (the server needs its `FEE_*` variables); unset, Aztec's SponsoredFPC pays (see [FEES.md](FEES.md)). A malformed value fails the build/load. Mainnet uses `VITE_MAINNET_FEE_FPC_ADDRESS`, required |
+| `VITE_FEE_FPC_ADDRESS` | testnet build, optional: a `CrispFpc` on the Aztec testnet (32-byte address). Set, fees are paid through it with the CRISP server's tickets, as on mainnet (the server needs its `FEE_*` variables); unset, Aztec's SponsoredFPC pays (see [FEES.md](FEES.md)). A malformed value fails the build (and the page load). Mainnet uses `VITE_MAINNET_FEE_FPC_ADDRESS`, required |
 | `VITE_ZKPASSPORT_AZTEC_NETWORK` | testnet build, optional: `aztec_testnet` (default) or `aztec`. The proof is bound to the voter's account and this network. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
 | `VITE_IPFS_GATEWAY` | Reads poll metadata |
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
@@ -331,6 +332,6 @@ fee token MockUSDC `0xE2e534F7Cb95777eD870CDCaCb80B1E9E2aD555B`, faucet `0x1B434
 
 | App | `CrispSignalAztec` | `CRISPAztecProgram` | Aztec CRISP contract |
 |---|---|---|---|
-| https://poll.theinterfold.com | [`0x9a4cFc4df48328c5c7212C88984BD75D8281A869`](https://sepolia.etherscan.io/address/0x9a4cFc4df48328c5c7212C88984BD75D8281A869) | [`0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986`](https://sepolia.etherscan.io/address/0xA2b8C15F4CC09ad61Bd10f5C4573A1327a3D2986) | `0x303cce3a1918fa9da88ce6ee49cd1a3b288c048a1e0254d19bfa3946d07de0bc` (Aztec testnet) |
+| https://poll-testnet.theinterfold.com | [`0x1564dA6aF49A18F0a8E394150d3f4f370F82b084`](https://sepolia.etherscan.io/address/0x1564dA6aF49A18F0a8E394150d3f4f370F82b084) | [`0x512499F3e42174771b3De2a0dE73549c854F1400`](https://sepolia.etherscan.io/address/0x512499F3e42174771b3De2a0dE73549c854F1400) | `0x2ce63b8420957081819abd11084d3e6a7be6bed0990dd22e939e4b4f0fcba05b` (Aztec testnet) |
 
 The Aztec contract verifies ZKPassport circuits 0.23.0 (`zkpassport_version` `0x17 << 224`).
