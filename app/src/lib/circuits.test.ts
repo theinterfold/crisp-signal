@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ballotBlocker, presetOf } from './circuits'
+import { ballotBlocker, currentDevice, presetOf } from './circuits'
 
 const sdk = vi.hoisted(() => {
   const state = { preset: null as string | null, loads: [] as string[], destroyed: 0 }
@@ -105,5 +105,20 @@ describe('releaseBallotProver', () => {
     expect(sdk.state.destroyed).toBe(0)
     await releaseBallotProver(3)
     expect(sdk.state.destroyed).toBe(1)
+  })
+})
+
+describe('currentDevice', () => {
+  const as = (navigator: object) => {
+    vi.stubGlobal('navigator', navigator)
+    return currentDevice().mobile
+  }
+
+  it('treats any one mobile signal as a phone or tablet', () => {
+    expect(as({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 0, userAgentData: { mobile: false } })).toBe(false)
+    expect(as({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Tablet)', maxTouchPoints: 5, userAgentData: { mobile: false } })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', userAgentData: { mobile: true } })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 5 })).toBe(true)
+    expect(as({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', maxTouchPoints: 5 })).toBe(true)
   })
 })

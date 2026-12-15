@@ -38,7 +38,8 @@ export function currentDevice(): Device {
   // iPadOS reports a Mac user agent; a Mac has no touch screen.
   const touchMac = /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1
   return {
-    mobile: nav.userAgentData?.mobile ?? (/iPhone|iPad|iPod|Android/.test(nav.userAgent) || touchMac),
+    // Any one signal is enough: Chromium on an Android tablet reports `userAgentData.mobile === false` with an `Android` user agent.
+    mobile: nav.userAgentData?.mobile === true || /iPhone|iPad|iPod|Android/.test(nav.userAgent) || touchMac,
     memoryGb: nav.deviceMemory,
     isolated: typeof crossOriginIsolated === 'boolean' && crossOriginIsolated,
   }

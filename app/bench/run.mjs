@@ -1,12 +1,13 @@
 // Runs bench/index.html in Chrome or WebKit (Playwright) and samples the browser's memory.
-//   node bench/run.mjs <chromium|webkit> <preset> [kind] [baseUrl]
+//   node bench/run.mjs <chromium|webkit> <preset> [kind] [baseUrl]   (baseUrl defaults to `vite preview -c bench/vite.config.ts`, 5181;
+//   the dev server is http://localhost:5180)
 // Playwright is not a dependency of the app: `npm i --no-save playwright && npx playwright install webkit`.
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 
 const require = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)
 const { chromium, webkit } = require('playwright')
-const [engine = 'chromium', preset = 'secure-8192', kind = 'vote', base = 'http://localhost:5180'] = process.argv.slice(2)
+const [engine = 'chromium', preset = 'secure-8192', kind = 'vote', base = 'http://localhost:5181'] = process.argv.slice(2)
 const timeoutMs = Number(process.env.BENCH_TIMEOUT_MS ?? 1_800_000)
 
 const server = await (engine === 'webkit' ? webkit : chromium).launchServer(
@@ -69,7 +70,9 @@ try {
   await page.waitForFunction(() => window.__bench?.done === true, undefined, { timeout: timeoutMs, polling: 1000 })
   outcome = await page.evaluate(() => window.__bench)
 } catch (error) {
-  outcome = { error: `harness: ${String(error).slice(0, 300)}`, partial: await page.evaluate(() => window.__bench).catch(() => null) }
+  // A page that is still busy must not keep the runner from reporting and closing the browser.
+  const partial = await Promise.race([page.evaluate(() => window.__bench).catch(() => null), new Promise((resolve) => setTimeout(() => resolve(null), 5000))])
+  outcome = { error: `harness: ${String(error).slice(0, 300)}`, partial }
 }
 clearInterval(timer)
 sample()

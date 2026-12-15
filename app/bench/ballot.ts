@@ -7,7 +7,12 @@ import { keccak256, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount, sign } from 'viem/accounts'
 
 const params = new URLSearchParams(location.search)
-const preset = (params.get('preset') ?? 'secure-8192') as 'secure-8192' | 'insecure-64'
+const PRESETS = ['secure-8192', 'insecure-64'] as const
+type Preset = (typeof PRESETS)[number]
+const requested = params.get('preset') ?? 'secure-8192'
+// A typo must not measure the other circuits under the requested name.
+if (!PRESETS.includes(requested as Preset)) throw new Error(`Unknown preset "${requested}": use ${PRESETS.join(' or ')}`)
+const preset = requested as Preset
 const kind = params.get('kind') ?? 'vote'
 const logEl = document.getElementById('log')!
 const result: Record<string, unknown> = { preset, kind, crossOriginIsolated, userAgent: navigator.userAgent, stages: {} as Record<string, number> }
