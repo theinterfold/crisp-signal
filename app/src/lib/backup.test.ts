@@ -63,6 +63,14 @@ describe('backup', () => {
     expect(b.getItem(stagingCounterKey(7n))).toBeNull()
   })
 
+  it('tracks a conflict under the canonical poll id, whatever the file spells', () => {
+    const b = memory()
+    b.setItem(slotKeyKey(7n), KEY_B)
+    const edited = JSON.stringify({ slotKeys: { '07': KEY_A }, stagingCounters: { '7': 4 } })
+    expect(importSecrets(edited, b)).toEqual({ account: false, slotKeys: 0, stagingCounters: 0, conflicts: ['the slot key of poll 7'] })
+    expect(b.getItem(stagingCounterKey(7n))).toBeNull()
+  })
+
   it('restores a backup made before counters were included', () => {
     const b = memory()
     const old = JSON.stringify({ aztecAccount: account, slotKeys: { '7': KEY_A } })

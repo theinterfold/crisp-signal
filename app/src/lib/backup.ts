@@ -69,13 +69,13 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
   // Check everything before writing anything, so a bad file changes nothing.
   const slotKeys = records(backup.slotKeys, 'slot keys').map(([id, key]) => {
     if (!POLL_ID.test(id) || !isHexBelow(key, SECP256K1_ORDER, true)) throw new Error(`The backup's slot key for poll ${id} is malformed.`)
-    return [id, key as Hex] as const
+    return [BigInt(id).toString(), key as Hex] as const
   })
   const counters = records(backup.stagingCounters, 'staging counters').map(([id, used]) => {
     if (!POLL_ID.test(id) || typeof used !== 'number' || !Number.isInteger(used) || used < 0) {
       throw new Error(`The backup's staging counter for poll ${id} is malformed.`)
     }
-    return [id, used] as const
+    return [BigInt(id).toString(), used] as const
   })
   const account = backup.aztecAccount
   if (account !== undefined && account !== null) {
