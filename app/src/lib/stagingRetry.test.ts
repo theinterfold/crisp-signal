@@ -13,7 +13,7 @@ import {
   stageWithRetries,
 } from './stagingRetry'
 
-const refusal = (status: number, body: string) => new Error(`CRISP server input staging failed (${status}): ${body}`)
+const refusal = (status: number | string, body: string) => new Error(`CRISP server input staging failed (${status}): ${body}`)
 const USED = refusal(400, 'The staging pass was already used')
 const UNKNOWN = refusal(400, 'The staging pass names a census root this round has not had')
 const STALE = refusal(400, 'The staging pass names a census root this round has superseded; prove against the newest census')
