@@ -28,6 +28,7 @@ const processes = () =>
 
 let peakTotal = 0
 let currentTotal = 0
+const timeline = []
 let peakSingle = { rssKiB: 0, command: '' }
 const sample = () => {
   const all = processes()
@@ -39,6 +40,7 @@ const sample = () => {
   const own = all.filter((p) => mine.has(p.pid) || (marker && p.command.includes(marker)))
   const total = own.reduce((sum, p) => sum + p.rssKiB, 0)
   currentTotal = total
+  timeline.push({ t: Date.now(), total, single: Math.max(...own.map((p) => p.rssKiB), 0) })
   peakTotal = Math.max(peakTotal, total)
   for (const p of own) if (p.rssKiB > peakSingle.rssKiB) peakSingle = { rssKiB: p.rssKiB, command: p.command.slice(0, 120) }
 }
@@ -63,7 +65,7 @@ page.on('console', (message) => process.stderr.write(`[page] ${message.text().sl
 page.on('pageerror', (error) => process.stderr.write(`[pageerror] ${error}\n`))
 page.on('crash', () => process.stderr.write('[page crashed]\n'))
 const started = Date.now()
-const url = `${base}/bench/?preset=${preset}&kind=${kind}${process.env.BENCH_PASS === '0' ? '&pass=0' : ''}&runs=${process.env.BENCH_RUNS ?? 2}`
+const url = `${base}/bench/?preset=${preset}&kind=${kind}&threads=${process.env.BENCH_THREADS ?? 0}${process.env.BENCH_PASS === '0' ? '&pass=0' : ''}&runs=${process.env.BENCH_RUNS ?? 2}`
 await page.goto(url)
 let outcome
 try {
@@ -76,6 +78,14 @@ try {
 }
 clearInterval(timer)
 sample()
+const events = outcome.events ?? []
+const segments = {}
+for (let i = 0; i < events.length; i++) {
+  const from = events[i].t
+  const to = events[i + 1]?.t ?? Infinity
+  const inside = timeline.filter((s) => s.t >= from && s.t < to)
+  segments[events[i].n] = { totalGiB: +(Math.max(0, ...inside.map((s) => s.total)) / 1048576).toFixed(2), singleGiB: +(Math.max(0, ...inside.map((s) => s.single)) / 1048576).toFixed(2), ms: Math.min(to, events.at(-1).t) - from }
+}
 console.log(
   JSON.stringify(
     {
@@ -88,6 +98,7 @@ console.log(
       rssAtPhaseGiB: Object.fromEntries(
         Object.entries(phases).map(([k, v]) => [k, { first: +(v[0] / 1048576).toFixed(2), last: +(v.at(-1) / 1048576).toFixed(2), min: +(Math.min(...v) / 1048576).toFixed(2) }]),
       ),
+      segments,
       loadAvg: execFileSync('sysctl', ['-n', 'vm.loadavg'], { encoding: 'utf8' }).trim(),
     },
     null,

@@ -17,18 +17,11 @@ const started = new Map<number, Promise<void>>()
 const PASS_SRS_SIZE = 2 ** 17
 const GRUMPKIN_SRS_SIZE = 2 ** 16
 
-/** The base proofs' SRS (2^21 BN254 points) and bb.js's Grumpkin points, as `initBrowserSrs` of `@crisp-e3/sdk` reads them. */
-const BASE_SRS_SIZE = 2 ** 21
-
 async function prepareBaseProver(paramSet: number) {
   await ensureCircuits(paramSet)
-  if (presetOf(paramSet) === 'secure-8192') {
-    // Starting bb.js here would reserve several GB (the secure circuits' keys alone take that to compute) for every visitor who only
-    // reads the poll; the instance is made by the first proof. Only the downloads are done ahead.
-    const { Crs, GrumpkinCrs } = await import('@aztec-foundation/bb.js')
-    await Promise.all([Crs.new(BASE_SRS_SIZE), GrumpkinCrs.new(GRUMPKIN_SRS_SIZE)])
-    return
-  }
+  // A secure-8192 poll starts nothing heavy here: the instance that computes the circuits' keys takes gigabytes, and even the 2^21-point SRS
+  // (128 MiB, held while it is fetched) is left for the first proof, so a visitor who only reads the poll holds just the circuits.
+  if (presetOf(paramSet) === 'secure-8192') return
   const { getBaseVerificationKeys } = await loadCrispSdk()
   await getBaseVerificationKeys()
 }
