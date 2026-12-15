@@ -15,7 +15,16 @@ export const stagingCounterKey = (e3Id: bigint) => `${STAGING_COUNTER_PREFIX}${e
 /** The part of `Storage` the backup needs, so it can be tested without a browser. */
 export type BackupStorage = Pick<Storage, 'getItem' | 'setItem' | 'key' | 'length'>
 
-const SLOT_KEY = /^0x[0-9a-fA-F]{64}$/
+const HEX_32 = /^0x[0-9a-fA-F]{64}$/
+// What the keys must be, so a file that passes is one the app can use: viem refuses an out-of-range private key when the page renders, and
+// `Fr`/`Fq.fromHexString` throw when the Aztec session starts, and neither is repaired by reloading.
+const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+/** BN254's scalar field: Aztec's `Fr`. */
+const FR_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
+/** BN254's base field, Grumpkin's scalar field: Aztec's `Fq`. */
+const FQ_MODULUS = 21888242871839275222246405745257275088696311157297823662689037894645226208583n
+const isHexBelow = (value: unknown, bound: bigint, nonZero = false): boolean =>
+  typeof value === 'string' && HEX_32.test(value) && BigInt(value) < bound && (!nonZero || BigInt(value) !== 0n)
 const POLL_ID = /^\d+$/
 
 /** Every secret this browser holds for the app, as JSON the voter can keep. */
@@ -59,7 +68,7 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
   }
   // Check everything before writing anything, so a bad file changes nothing.
   const slotKeys = records(backup.slotKeys, 'slot keys').map(([id, key]) => {
-    if (!POLL_ID.test(id) || typeof key !== 'string' || !SLOT_KEY.test(key)) throw new Error(`The backup's slot key for poll ${id} is malformed.`)
+    if (!POLL_ID.test(id) || !isHexBelow(key, SECP256K1_ORDER, true)) throw new Error(`The backup's slot key for poll ${id} is malformed.`)
     return [id, key as Hex] as const
   })
   const counters = records(backup.stagingCounters, 'staging counters').map(([id, used]) => {
@@ -71,7 +80,7 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
   const account = backup.aztecAccount
   if (account !== undefined && account !== null) {
     const stored = account as { secret?: unknown; salt?: unknown; signingKey?: unknown }
-    if (typeof account !== 'object' || [stored.secret, stored.salt, stored.signingKey].some((field) => typeof field !== 'string')) {
+    if (typeof account !== 'object' || !isHexBelow(stored.secret, FR_MODULUS) || !isHexBelow(stored.salt, FR_MODULUS) || !isHexBelow(stored.signingKey, FQ_MODULUS, true)) {
       throw new Error("The backup's Aztec account is malformed.")
     }
   }

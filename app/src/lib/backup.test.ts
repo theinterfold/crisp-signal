@@ -16,7 +16,8 @@ const memory = (): BackupStorage & { data: Map<string, string> } => {
 
 const KEY_A = `0x${'11'.repeat(32)}`
 const KEY_B = `0x${'22'.repeat(32)}`
-const account = { secret: '0x01', salt: '0x02', signingKey: '0x03' }
+const field = (n: number) => `0x${n.toString(16).padStart(64, '0')}`
+const account = { secret: field(1), salt: field(2), signingKey: field(3) }
 
 describe('backup', () => {
   it('round-trips the account, slot keys and staging counters into an empty browser', () => {
@@ -73,6 +74,16 @@ describe('backup', () => {
     expect(() => importSecrets('nope', b)).toThrow('not valid JSON')
     expect(() => importSecrets(JSON.stringify({ slotKeys: { '7': KEY_A }, stagingCounters: { '7': -1 } }), b)).toThrow('malformed')
     expect(() => importSecrets(JSON.stringify({ slotKeys: { '7': '0x12' } }), b)).toThrow('malformed')
+    // Well-formed hex that no key or field element can be: zero, the curve order, past a field modulus, not hex at all.
+    const zero = `0x${'00'.repeat(32)}`
+    const order = '0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141'
+    const max = `0x${'ff'.repeat(32)}`
+    expect(() => importSecrets(JSON.stringify({ slotKeys: { '7': zero } }), b)).toThrow('malformed')
+    expect(() => importSecrets(JSON.stringify({ slotKeys: { '7': order } }), b)).toThrow('malformed')
+    expect(() => importSecrets(JSON.stringify({ aztecAccount: { ...account, secret: max } }), b)).toThrow('malformed')
+    expect(() => importSecrets(JSON.stringify({ aztecAccount: { ...account, salt: 'not hex' } }), b)).toThrow('malformed')
+    expect(() => importSecrets(JSON.stringify({ aztecAccount: { ...account, signingKey: zero } }), b)).toThrow('malformed')
+    expect(() => importSecrets(JSON.stringify({ aztecAccount: { ...account, signingKey: field(1).replace(/.$/, 'g') } }), b)).toThrow('malformed')
     expect(b.data.size).toBe(0)
   })
 })

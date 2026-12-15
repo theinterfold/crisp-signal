@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Address } from 'viem'
 import { Link } from 'react-router-dom'
@@ -119,6 +119,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
   const [maskReceipt, setMaskReceipt] = useState(() => inputReceipt.get('mask', poll.e3Id))
   const [changing, setChanging] = useState(false)
   const [restored, setRestored] = useState<string>()
+  const restoreInput = useRef<HTMLInputElement>(null)
   // Re-render when a registration lands, so the slot key made for it is read again.
   const [, refresh] = useState(0)
 
@@ -324,10 +325,10 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             (it includes how many staging passes each slot key has used, so a restore does not reuse them).{' '}
           </>
         )}
-        <label className="link-btn" style={{ cursor: 'pointer' }}>
+        <button className="link-btn" onClick={() => restoreInput.current?.click()}>
           Restore a backup
-          <input type="file" accept="application/json" style={{ display: 'none' }} onChange={restore} />
-        </label>
+        </button>
+        <input ref={restoreInput} type="file" accept="application/json" hidden tabIndex={-1} onChange={restore} />
         {restored && <span> {restored}</span>}
       </p>
     </div>

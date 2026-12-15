@@ -136,6 +136,14 @@ describe('stageWithRetries', () => {
     expect(h.used()).toBe(1)
   })
 
+  it('sends nothing past the earliest window still open', async () => {
+    // The root is unknown at first, then the server is busy: the root window (3 min) closes while the rate window (5 min) is still open.
+    const h = harness([UNKNOWN, ...Array.from({ length: 1000 }, () => BUSY)])
+    await expect(h.run()).rejects.toBeInstanceOf(Error)
+    expect(h.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(ROOT_WAIT_MS)
+    expect(h.used()).toBe(1)
+  })
+
   it('reports any other refusal', async () => {
     const invalid = refusal(400, 'The staging pass proof is invalid')
     await expect(harness([invalid]).run()).rejects.toBe(invalid)
