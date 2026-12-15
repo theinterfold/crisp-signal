@@ -28,10 +28,13 @@ export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: st
   { name: 'VITE_MAINNET_ZKPASSPORT_DOMAIN', kind: 'domain', what: 'the domain the mainnet CrispAztec contract on Aztec was deployed with (ZKPassport proofs are bound to it)' },
 ]
 
+/** A 32-byte Aztec address (`0x` + 64 hex digits), not zero. */
+export const isAztecAddress = (value: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
+
 function valid(kind: Kind, value: string): boolean {
   // The check `config.ts` makes at runtime (mixed-case values must carry a valid checksum), so a value that passes here loads there.
   if (kind === 'address') return isAddress(value) && !/^0x0{40}$/.test(value)
-  if (kind === 'aztec address') return /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
+  if (kind === 'aztec address') return isAztecAddress(value)
   if (kind === 'url') return /^https:\/\/[^\s/]+(\/\S*)?$/.test(value)
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(value)
 }
@@ -45,6 +48,12 @@ export function mainnetEnvProblems(env: Record<string, string | undefined>): str
     else if (!valid(kind, value)) problems.push(`${name} is not a valid ${kind}: "${value}" (${what}).`)
   }
   return problems
+}
+
+/** What is malformed in the optional testnet variables (a typo in `VITE_FEE_FPC_ADDRESS` must fail the build, not the page). */
+export function testnetEnvProblems(env: Record<string, string | undefined>): string[] {
+  const fpc = env.VITE_FEE_FPC_ADDRESS
+  return fpc && !isAztecAddress(fpc) ? [`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address (0x and 64 hex digits, not zero): "${fpc}".`] : []
 }
 
 /** The error a mainnet build with problems fails with. */

@@ -4,11 +4,12 @@ Every voter transaction (register, cast, mask) needs an Aztec fee payer, because
 
 | Network | Fee payer | Configuration |
 | --- | --- | --- |
-| Testnet (poll-testnet.theinterfold.com) | Aztec's SponsoredFPC, which pays for everything | nothing |
+| Testnet (poll-testnet.theinterfold.com) | Aztec's SponsoredFPC, which pays for everything; or, when `VITE_FEE_FPC_ADDRESS` is set, a `CrispFpc` with server tickets exactly as on mainnet | `VITE_FEE_FPC_ADDRESS`, **optional** (a 32-byte Aztec address; a malformed value is an error) |
 | Mainnet (poll.theinterfold.com) | `CrispFpc`, our own fee payer (crisp repo, `extensions/aztec/contracts/crisp_fpc`) | `VITE_MAINNET_FEE_FPC_ADDRESS`, **required**: a mainnet build without it fails (`networkEnv.ts`) |
 
-The choice is made by the network, never by a variable of its own: a mainnet build has no SponsoredFPC fallback (the network has none)
-and a testnet build never reads an FPC address. `NETWORK.feeFpc` in `app/src/config.ts` carries it (`undefined` on the testnet);
+A mainnet build has no SponsoredFPC fallback (the network has none) and reads only `VITE_MAINNET_FEE_FPC_ADDRESS`. A testnet build reads only
+`VITE_FEE_FPC_ADDRESS`: set, it behaves like mainnet (tickets from the CRISP server, which then needs its `FEE_*` variables); unset, SponsoredFPC.
+`NETWORK.feeFpc` in `app/src/config.ts` carries it (`undefined` on the testnet without one);
 `app/src/lib/fee.ts` builds the payments from it.
 
 ## Tickets come from the CRISP server
