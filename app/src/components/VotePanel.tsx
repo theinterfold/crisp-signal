@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Address } from 'viem'
 import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
-import { exportSecrets, slotKeys } from '../lib/aztec'
+import { slotKeys } from '../lib/aztec'
+import { exportSecrets, importSecrets } from '../lib/backup'
 import { ballotBlocker } from '../lib/circuits'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import type { Poll } from '../lib/polls'
-import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
+import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type HeadStatus, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
 import { ExplorerLink } from './ExplorerLink'
 import { PassportStep } from './PassportStep'
 import { Notice, StepRow } from './PollBits'
@@ -76,6 +77,19 @@ function TxHash({ hash }: { hash: string }) {
   )
 }
 
+/** What Aztec showed of the input once it was sent. Either way it counts only once the epoch is proven and the tally is. */
+function Confirmation({ head }: { head: HeadStatus | undefined }) {
+  const shown =
+    head === 'head'
+      ? "Aztec shows it as the slot's latest input"
+      : head === 'superseded'
+        ? 'Another input (for example a mask) has been added to the slot after it'
+        : head === 'unseen'
+          ? 'Aztec has not shown it yet'
+          : undefined
+  return <span className="muted small">{shown ? `${shown}; c` : 'C'}onfirmed once proven.</span>
+}
+
 /** The Aztec transaction that added this browser's slot to the census, read from the contract's public logs. */
 function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
   const aztecTx = poll.aztec?.txs.members[index]
@@ -104,6 +118,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
   const [voteReceipt, setVoteReceipt] = useState(() => inputReceipt.get('vote', poll.e3Id))
   const [maskReceipt, setMaskReceipt] = useState(() => inputReceipt.get('mask', poll.e3Id))
   const [changing, setChanging] = useState(false)
+  const [restored, setRestored] = useState<string>()
+  const restoreInput = useRef<HTMLInputElement>(null)
   // Re-render when a registration lands, so the slot key made for it is read again.
   const [, refresh] = useState(0)
 
@@ -121,14 +137,16 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
     setError(undefined)
     setRunning({ kind, progress: { step: 'connecting' } })
     try {
-      const txHash = await submitBallot({
+      const { txHash, head } = await submitBallot({
         e3Id: poll.e3Id,
         slot: target,
         numOptions: poll.numOptions,
         ballot,
+        // A mask target is picked from this list: the census the passes prove against is never older than it.
+        knownMembers: members.length,
         onProgress: (progress) => setRunning({ kind, progress }),
       })
-      inputReceipt.set(kind, poll.e3Id, { txHash, slot: target })
+      inputReceipt.set(kind, poll.e3Id, { txHash, slot: target, head })
       await queryClient.invalidateQueries({ queryKey: ['poll', poll.id.toString()] })
       return inputReceipt.get(kind, poll.e3Id)
     } catch (e) {
@@ -137,6 +155,21 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
       return undefined
     } finally {
       setRunning(undefined)
+    }
+  }
+
+  async function restore(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const summary = importSecrets(await file.text())
+      const kept = summary.conflicts.length ? ` Kept what this browser already holds for ${summary.conflicts.join(', ')}.` : ''
+      setRestored(
+        `Restored ${summary.slotKeys} slot key(s), ${summary.stagingCounters} staging counter(s)${summary.account ? ' and the Aztec account' : ''}. Reload the page.${kept}`,
+      )
+    } catch (e) {
+      setRestored(errorMessage(e))
     }
   }
 
@@ -207,7 +240,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             <Notice tone="success">
               Ballot cast {formatDate(Math.floor(voteReceipt.at / 1000))}. Your vote is secret. Not even an
               individual member of the committee can decrypt it. Only the final tally is decrypted.
-              <TxHash hash={voteReceipt.txHash} />
+              <TxHash hash={voteReceipt.txHash} /> <Confirmation head={voteReceipt.head} />
             </Notice>
             {phase === 'open' && (
               <button className="link-btn" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => setChanging(true)}>
@@ -265,7 +298,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             {maskReceipt && running?.kind !== 'mask' && (
               <Notice tone="success">
                 Mask submitted {formatDate(Math.floor(maskReceipt.at / 1000))}.
-                <TxHash hash={maskReceipt.txHash} />
+                <TxHash hash={maskReceipt.txHash} /> <Confirmation head={maskReceipt.head} />
               </Notice>
             )}
             {running?.kind === 'mask' && <Progress kind="mask" progress={running.progress} />}
@@ -282,14 +315,22 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
         </>
       )}
 
-      {slotKey && (
-        <p className="muted small">
-          Your slot key and Aztec account live in this browser only; clearing its storage forfeits this registration.{' '}
-          <button className="link-btn" onClick={() => download('crisp-signal-keys.json', exportSecrets())}>
-            Download a backup
-          </button>
-        </p>
-      )}
+      <p className="muted small">
+        {slotKey && (
+          <>
+            Your slot key and Aztec account live in this browser only; clearing its storage forfeits this registration.{' '}
+            <button className="link-btn" onClick={() => download('crisp-signal-keys.json', exportSecrets())}>
+              Download a backup
+            </button>{' '}
+            (it includes how many staging passes each slot key has used, so a restore does not reuse them).{' '}
+          </>
+        )}
+        <button className="link-btn" onClick={() => restoreInput.current?.click()}>
+          Restore a backup
+        </button>
+        <input ref={restoreInput} type="file" accept="application/json" hidden tabIndex={-1} onChange={restore} />
+        {restored && <span> {restored}</span>}
+      </p>
     </div>
   )
 }

@@ -6,8 +6,10 @@ import { sign } from 'viem/accounts'
 import { CHAIN, CRISP_SERVER_URL, INTERFOLD_ADDRESS, RPC_URL } from '../config'
 import { interfoldAbi } from './abi'
 import { getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys } from './aztec'
+import { stagingCounterKey } from './backup'
 import { ensureCircuits, releaseBallotProver } from './circuits'
 import { publicClient } from './chain'
+import { retryLostRace, stageWithRetries } from './stagingRetry'
 import { warmUp } from './warmup'
 
 export type VoteStep = 'connecting' | 'encrypting' | 'proving' | 'pass' | 'staging' | 'sending' | 'done'
@@ -57,14 +59,20 @@ export const ciphertexts = {
  * moment its block exists), with its bytes from this browser or, failing that, from the server. A new input has to name this entry
  * as its parent or the tally drops it, so a head that cannot be resolved is an error, never an empty slot.
  */
-async function resolveHead(client: CrispAztec, e3Id: bigint, slot: Address): Promise<SlotHead | undefined> {
-  const { CrispSDK, slotHeadIndex } = await loadCrispSdk()
+async function slotLogs(client: CrispAztec, e3Id: bigint, slot: Address) {
+  const { slotHeadIndex } = await loadCrispSdk()
   const logs = (await client.logs('InputCommitted', { e3Id })).filter((log) => log.slot.toLowerCase() === slot.toLowerCase())
   const index = await slotHeadIndex(
     logs.map((log) => ({ index: log.index, slot: log.slot, parentIndexPlusOne: log.parentIndexPlusOne })),
     slot,
     () => true,
   )
+  return { logs, index }
+}
+
+async function resolveHead(client: CrispAztec, e3Id: bigint, slot: Address): Promise<SlotHead | undefined> {
+  const { CrispSDK } = await loadCrispSdk()
+  const { logs, index } = await slotLogs(client, e3Id, slot)
   if (index === undefined) return undefined
   const entry = logs.find((log) => log.index === index)!
 
@@ -84,9 +92,8 @@ async function resolveHead(client: CrispAztec, e3Id: bigint, slot: Address): Pro
 // ---------------------------------------------------------------------------------------------------------------
 // Staging passes: each slot key may stage `staging_max_requests` ciphertexts a round (votes and masks together), each under a
 // counter the server accepts once, so the counter is kept here and consumed before staging: a refused or lost staging used its.
+// The counters are part of the backup (`backup.ts`), so a restored browser does not start again from zero.
 // ---------------------------------------------------------------------------------------------------------------
-
-const stagingCounterKey = (e3Id: bigint) => `crisp-signal:staging-counter:v1:${e3Id}`
 
 const outOfPasses = (max: number) => new Error(`This slot has used all ${max} ballots and masks the CRISP server accepts from one voter in a poll.`)
 
@@ -109,15 +116,6 @@ const stagingCounter = {
 // ---------------------------------------------------------------------------------------------------------------
 // Casting
 // ---------------------------------------------------------------------------------------------------------------
-
-/**
- * The server's answer (400) to a staging pass whose census root it has not seen: `UNKNOWN_ROOT` of the server's
- * `staging_pass.rs`. It re-reads the remote chain at most every `ROOT_REFRESH_INTERVAL` (5 s) and a voter who registered a moment ago
- * is told to retry, so one retry a little later, with a fresh pass, is what it asks for.
- */
-const UNKNOWN_ROOT = 'The staging pass names a census root this round has not had'
-const UNKNOWN_ROOT_RETRY_MS = 6_000
-const isUnknownCensusRoot = (error: unknown) => error instanceof Error && error.message.includes('(400)') && error.message.includes(UNKNOWN_ROOT)
 
 // Public inputs of the ballot (crisp) proof, in the order the circuit declares them (`buildCast` of `@crisp-e3/aztec`).
 const PI = { PREV_COMMITMENT: 0, CENSUS_ROOT: 4, CT_COMMITMENT: 7 } as const
@@ -149,6 +147,11 @@ type BuildCastArgs = {
   head: SlotHead | undefined
   /** The voter's OWN slot key signs the staging pass, for a vote and a mask alike (a mask names another slot, `slot`). */
   staging: { signer: Hex; maxRequests: number; nextCounter: () => number }
+  /**
+   * The census the staging pass proves membership of, read again from Aztec after the server named the pass's root superseded. Never
+   * older than `census` (the one the mask target was picked from, see `fetchCensus`).
+   */
+  refreshCensus: () => Promise<Census>
   /** Omit for a mask. */
   vote?: { option: number; signer: Hex }
   onProgress: (progress: VoteProgress) => void
@@ -238,38 +241,47 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
   }
   // The pass proves, without saying which, that the sender holds the key of SOME registered slot, so the server's storage cannot be
   // filled by outsiders; its tag limits each slot key to `maxRequests` stagings a round, votes and masks alike. Each pass takes the
-  // next counter, and a pass the server refused has used its own.
-  let passCounter = 0
-  const stagePass = async (): Promise<InputAttestation> => {
+  // next counter, and a pass whose tag the server spent has used its own; `stageWithRetries` says what every other refusal costs.
+  // Read again just before the first pass: voters may have registered since the census this ballot was proved against.
+  let passCensus = args.census
+  const newest = await args.refreshCensus()
+  if (newest.leaves.length >= passCensus.leaves.length) passCensus = newest
+  const prove = async (counter: number) => {
     args.onProgress({ step: 'pass', detail: `Proving you hold a registered slot, without saying which (a staging pass for the ${noun})` })
-    let stagingPass
-    passCounter = args.staging.nextCounter()
     try {
-      stagingPass = await buildStagingPass({
+      return await buildStagingPass({
         signer: (hash) => sign({ hash, privateKey: args.staging.signer, to: 'hex' }),
-        census: args.census,
+        census: passCensus,
         credits: args.credits,
         request: { l1ChainId, program, ...staged },
         maxRequests: args.staging.maxRequests,
-        counter: passCounter,
+        counter,
       })
     } finally {
       // Frees the pass prover's WASM instance and its SRS; a later pass makes a new one.
       await destroyStagingPassProver()
     }
-    args.onProgress({ step: 'staging', detail: `Staging the encrypted ${noun} with the CRISP server` })
-    return stageInput(CRISP_SERVER_URL, { ...staged, stagingPass })
   }
-  let attestation: InputAttestation
-  try {
-    attestation = await stagePass()
-  } catch (error) {
-    if (!isUnknownCensusRoot(error)) throw error
-    // The server has not seen the newest registrations of the census yet: it re-reads the chain at most every few seconds.
-    args.onProgress({ step: 'staging', detail: 'Waiting for the server to see the latest registrations…' })
-    await new Promise((resolve) => setTimeout(resolve, UNKNOWN_ROOT_RETRY_MS))
-    attestation = await stagePass()
-  }
+  const { attestation, counter: passCounter }: { attestation: InputAttestation; counter: number } = await stageWithRetries({
+    takeCounter: args.staging.nextCounter,
+    prove,
+    stage: (stagingPass) => {
+      args.onProgress({ step: 'staging', detail: `Staging the encrypted ${noun} with the CRISP server` })
+      return stageInput(CRISP_SERVER_URL, { ...staged, stagingPass })
+    },
+    refresh: async () => {
+      args.onProgress({ step: 'pass', detail: 'A voter registered meanwhile: proving the staging pass again against the newest census' })
+      const newest = await args.refreshCensus()
+      // The pass must never name a census older than the one this ballot (or its mask target) was prepared against.
+      if (newest.leaves.length < passCensus.leaves.length) throw new Error('The census read from Aztec is older than the one already used; try again.')
+      passCensus = newest
+    },
+    onWait: (reason) =>
+      args.onProgress({
+        step: 'staging',
+        detail: reason === 'registrations' ? 'Waiting for the server to see the latest registrations…' : 'The server is busy; sending the staging pass again shortly…',
+      }),
+  })
 
   const id = inputId({
     program,
@@ -321,8 +333,52 @@ type SubmitBallotArgs = {
   slot: Address
   numOptions: number
   ballot: BallotKind
+  /** How many voters the poll page showed when the slot was picked: the census the passes prove against is never smaller. */
+  knownMembers?: number
   onProgress: (progress: VoteProgress) => void
 }
+
+/** Whether the input is the end of its slot's chain once Aztec shows it (`unseen`: not in the logs yet, so confirmed once proven). */
+export type HeadStatus = 'head' | 'superseded' | 'unseen'
+
+const CONFIRM_ATTEMPTS = 3
+const CONFIRM_PAUSE_MS = 4_000
+const CENSUS_ATTEMPTS = 3
+const CENSUS_PAUSE_MS = 3_000
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * The poll's census from Aztec's logs, with at least `atLeast` leaves: a mask target is picked from a list of voters that may be newer
+ * than a cached read, and a pass proved against an older census would name a root the server may have superseded (and tells it the
+ * census it saw is small).
+ */
+async function fetchCensus(client: CrispAztec, e3Id: bigint, atLeast: number): Promise<Census> {
+  for (let attempt = 1; ; attempt++) {
+    invalidateLogs()
+    const census = await client.getCensus(e3Id)
+    if (census.leaves.length >= atLeast) return census
+    if (attempt >= CENSUS_ATTEMPTS) throw new Error('The census Aztec shows is older than the voters this page lists. Try again in a moment.')
+    await wait(CENSUS_PAUSE_MS)
+  }
+}
+
+/** Reads the slot's chain from Aztec's logs until the input with this ciphertext shows, and says whether it is the slot's head. */
+async function confirmHead(client: CrispAztec, e3Id: bigint, slot: Address, encryptedVoteHash: Hex): Promise<HeadStatus> {
+  for (let attempt = 1; attempt <= CONFIRM_ATTEMPTS; attempt++) {
+    try {
+      invalidateLogs()
+      const { logs, index } = await slotLogs(client, e3Id, slot)
+      const entry = logs.find((log) => log.encryptedVoteHash.toLowerCase() === encryptedVoteHash.toLowerCase())
+      if (entry) return entry.index === index ? 'head' : 'superseded'
+    } catch (error) {
+      console.warn('Could not confirm the slot head', error)
+    }
+    if (attempt < CONFIRM_ATTEMPTS) await wait(CONFIRM_PAUSE_MS)
+  }
+  return 'unseen'
+}
+
+export type SubmittedBallot = { txHash: string; head: HeadStatus }
 
 /**
  * Encrypts a ballot to the poll's committee key, proves it in the browser, has the CRISP server stage the ciphertext and attest its
@@ -330,9 +386,12 @@ type SubmitBallotArgs = {
  *
  * Votes and masks take the same requests in the same order, so the server cannot tell them apart by the traffic.
  *
- * @returns The Aztec transaction hash.
+ * Another input can land on the slot between reading its head and `cast`; the contract then reverts (`parent is not the slot head`)
+ * instead of committing a ballot the tally would drop. The head is read again, the ballot proved again and sent again, a few times.
+ *
+ * @returns The Aztec transaction hash, and whether Aztec shows the input as the slot's head (the tally still has to be proven).
  */
-export async function submitBallot({ e3Id, slot, numOptions, ballot, onProgress }: SubmitBallotArgs): Promise<string> {
+export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMembers = 0, onProgress }: SubmitBallotArgs): Promise<SubmittedBallot> {
   const noun = ballot.kind === 'vote' ? 'ballot' : 'mask'
   onProgress({ step: 'connecting', detail: 'Connecting to Aztec' })
   // Votes and masks alike are staged with this browser's own slot key, so only registered voters can add either.
@@ -363,37 +422,65 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, onProgress 
   onProgress({ step: 'encrypting', detail: 'Fetching the committee key, the census and the circuits' })
   // Normally done by now: the poll page starts it when it opens. This waits for whatever is left, and never runs it twice.
   await warmUp(e3.paramSet)
-  const [census, committeePublicKey] = await Promise.all([
-    client.getCensus(e3Id),
+  const [initialCensus, committeePublicKey] = await Promise.all([
+    fetchCensus(client, e3Id, knownMembers),
     committeeKey(e3Id, e3.committeePublicKey),
     ensureCircuits(e3.paramSet),
   ]).then(([c, k]) => [c, k] as const)
-  const head = await resolveHead(client, e3Id, slot)
 
-  const args = await buildCast({
-    client,
-    paramSet: e3.paramSet,
-    e3Id,
-    slot,
-    credits: round.credits,
-    numOptions,
-    census,
-    committeePublicKey,
-    availabilitySigner: server.signer,
-    program: deployment.program,
-    head,
-    staging: { signer: ownKey, maxRequests: server.staging_max_requests, nextCounter: () => stagingCounter.next(e3Id, server.staging_max_requests) },
-    vote: ballot.kind === 'vote' ? { option: ballot.option, signer: ownKey } : undefined,
-    onProgress,
-  })
-
-  onProgress({ step: 'sending', detail: `Proving and sending the ${noun} to Aztec: about a minute, keep this tab open` })
-  const sent = await client.cast(args)
-  // From here the slot's head is this ciphertext, whatever happens next.
-  ciphertexts.set(e3Id, args.encryptedVote)
+  let headIndex: number | undefined
+  const sent = await retryLostRace(
+    async (attempt) => {
+      if (attempt > 1) onProgress({ step: 'encrypting', detail: `Another input landed on the slot first: reading its head again (attempt ${attempt})` })
+      invalidateLogs()
+      const head = await resolveHead(client, e3Id, slot)
+      headIndex = head?.index
+      const census = attempt === 1 ? initialCensus : await fetchCensus(client, e3Id, initialCensus.leaves.length)
+      const args = await buildCast({
+        client,
+        paramSet: e3.paramSet,
+        e3Id,
+        slot,
+        credits: round.credits,
+        numOptions,
+        census,
+        committeePublicKey,
+        availabilitySigner: server.signer,
+        program: deployment.program,
+        head,
+        staging: { signer: ownKey, maxRequests: server.staging_max_requests, nextCounter: () => stagingCounter.next(e3Id, server.staging_max_requests) },
+        refreshCensus: () => fetchCensus(client, e3Id, census.leaves.length),
+        vote: ballot.kind === 'vote' ? { option: ballot.option, signer: ownKey } : undefined,
+        onProgress,
+      })
+      onProgress({ step: 'sending', detail: `Proving and sending the ${noun} to Aztec: about a minute, keep this tab open` })
+      try {
+        const result = await client.cast(args)
+        return { txHash: result.txHash, args }
+      } catch (error) {
+        // A transaction reported dropped or reverted may have landed after all: if this very ciphertext is in the slot's chain, it is sent.
+        invalidateLogs()
+        const landed = (await slotLogs(client, e3Id, slot).catch(() => undefined))?.logs.find(
+          (log) => log.encryptedVoteHash.toLowerCase() === args.encryptedVoteHash.toLowerCase(),
+        )
+        if (landed) return { txHash: landed.origin.txHash, args }
+        throw error
+      }
+    },
+    async () => {
+      invalidateLogs()
+      return (await slotLogs(client, e3Id, slot)).index !== headIndex
+    },
+    undefined,
+    (attempt) => console.warn(`The ${noun} lost the race for its slot (attempt ${attempt}); retrying`),
+  )
+  // From here the slot's head is this ciphertext, unless something landed after it.
+  ciphertexts.set(e3Id, sent.args.encryptedVote)
   invalidateLogs()
-  onProgress({ step: 'done' })
-  return sent.txHash
+  onProgress({ step: 'sending', detail: 'Included on Aztec: checking it against the slot head' })
+  const head = await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash)
+  onProgress({ step: 'done', detail: 'Included on Aztec' })
+  return { txHash: sent.txHash, head }
 }
 
 /** A uniform index in `[0, total)`: rejection sampling, so no registrant gets more cover than another. */
@@ -431,7 +518,7 @@ export async function registerSlot(args: { e3Id: bigint; proof: CompressedProofR
 // ---------------------------------------------------------------------------------------------------------------
 
 export type InputKind = BallotKind['kind']
-export type InputReceipt = { at: number; txHash: string; slot: Address }
+export type InputReceipt = { at: number; txHash: string; slot: Address; head?: HeadStatus }
 
 const receiptKey = (kind: InputKind, e3Id: bigint) => `crisp-signal:${kind}:${CHAIN.id}:${e3Id}`
 
