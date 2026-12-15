@@ -11,14 +11,18 @@ const PRESETS = ['secure-8192', 'insecure-64'] as const
 type Preset = (typeof PRESETS)[number]
 const requested = params.get('preset') ?? 'secure-8192'
 const kind = params.get('kind') ?? 'vote'
+const threads = Number(params.get('threads') ?? 0)
+// bb.js sizes its thread pool from `navigator.hardwareConcurrency` inside its own worker, so a count is passed through the SDK's `Barretenberg.new` call.
+if (threads > 0) (globalThis as unknown as { __BB_THREADS: number }).__BB_THREADS = threads
 const logEl = document.getElementById('log')!
-const result: Record<string, unknown> = { preset: requested, kind, crossOriginIsolated, userAgent: navigator.userAgent, stages: {} as Record<string, number> }
+const result: Record<string, unknown> = { threads, events: [] as { n: string; t: number }[], preset: requested, kind, crossOriginIsolated, userAgent: navigator.userAgent, stages: {} as Record<string, number> }
 ;(window as unknown as { __bench: unknown }).__bench = result
 const stages = result.stages as Record<string, number>
 const log = (line: string) => {
   console.log(line)
   logEl.textContent += `\n${line}`
 }
+const ev = (n: string) => (result.events as { n: string; t: number }[]).push({ n, t: Date.now() })
 const mark = (name: string, since: number) => {
   stages[name] = Math.round(performance.now() - since)
   log(`${name}: ${stages[name]} ms`)
@@ -57,6 +61,7 @@ async function main() {
   const tree = sdk.generateMerkleTree(leaves)
   const census = { leaves, root: tree.root ?? 0n, tree }
 
+  ev('circuits_loaded')
   t = performance.now()
   const { publicKey } = sdk.generateBFVKeys()
   mark('keygen', t)
@@ -65,6 +70,7 @@ async function main() {
   let prepared!: PreparedBallot
   for (let run = 1; run <= runs; run++) {
     const suffix = run === 1 ? '' : `_run${run}`
+    ev('encrypt_start')
     t = performance.now()
     const isMask = kind === 'mask'
     const zero = sdk.getZeroVote(numOptions)
@@ -79,14 +85,17 @@ async function main() {
       balance: credits,
     })
     mark('encrypt' + suffix, t)
+    ev('encrypt_done')
     result.ciphertextBytes = prepared.encryptedVote.length
 
     const digest = keccak256(toHex(`bench-${Math.random()}`))
     const signature = await sign({ hash: digest, privateKey: key, to: 'hex' })
     t = performance.now()
+    ev('prove_start')
     const events: string[] = []
     const options = {
       onProgress: ({ stage }: { stage: string }) => {
+        ev('stage:' + stage)
         events.push(`${stage}@${Math.round(performance.now() - t)}`)
         log(`progress ${stage} at ${Math.round(performance.now() - t)} ms`)
       },
@@ -95,6 +104,7 @@ async function main() {
       ? await sdk.finishMaskBaseProofs(prepared, digest, options as never)
       : await sdk.finishBallotBaseProofs(prepared, digest, signature, options as never)
     mark('prove_base' + suffix, t)
+    ev('prove_done')
     result.progress = events
     result.fields = {
       encryption: [proven.encryption.vkFields.length, proven.encryption.proofFields.length, proven.encryption.publicInputs.length],
@@ -102,16 +112,21 @@ async function main() {
     }
     result.vkHashes = { encryption: proven.encryption.vkHash, crisp: proven.crisp.vkHash }
 
+    // Idle before the next engine starts: what is still held now is what the Aztec transaction proof would run on top of.
+    await phase('proved')
+    ev('verify_start')
     t = performance.now()
     result.verified = await sdk.verifyBaseProofs(proven)
     mark('verify_base' + suffix, t)
+    ev('verify_done')
   }
   // What the proving instance keeps once it is idle (the runner samples the browser's memory at each phase).
-  await phase('proved')
   sdk.destroyBBApi()
-  await phase('destroyed', 20000)
+  ev('destroyed')
+  await phase('destroyed')
 
   if (params.get('pass') !== '0') {
+    ev('pass_start')
     t = performance.now()
     const stagingPass = await aztec.buildStagingPass({
       signer: (hash) => sign({ hash, privateKey: key, to: 'hex' }),
@@ -130,6 +145,7 @@ async function main() {
     })
     await aztec.destroyStagingPassProver()
     mark('staging_pass', t)
+    ev('pass_done')
     result.stagingPassBytes = (stagingPass.proof.length - 2) / 2
   }
   result.done = true

@@ -251,6 +251,36 @@ After `destroyBBApi()` Chrome returned from 5.2 to 1.9 GiB within 20 s (WASM mem
 once). I could not measure a phone's browser: the iOS simulator's Safari did not answer `simctl openurl` on this host. With a 5 to 8 GB
 peak a phone's tab is not expected to survive, hence the mobile-app redirect.
 
+#### Where a secure-8192 ballot's browser memory goes
+
+Profile of one vote with `app/bench/` (median of 5 to 6 runs per browser, production build, loaded Mac; peak = all processes of the browser, sampled every
+250 ms; "stage" = the SDK's `onProgress` boundaries):
+
+| Stage | Chrome 158: peak, duration | WebKit (Safari 27.2): peak, duration |
+| --- | --- | --- |
+| Encrypt (zk-inputs WASM) | 0.95 GiB, 0.8 s | 0.95 GiB, 0.6 s |
+| Witnesses of both circuits (Noir ACVM) | 2.0 GiB, 11 s | 2.0 GiB, 10 s |
+| Encryption proof (bb.js, 2^21-point SRS, keys) | 5.4 GiB, 24 s | 5.9 GiB, 19.5 s |
+| Ballot proof | 5.2 GiB, 12 s | 6.0 GiB, 11.7 s |
+| Idle after the proofs, prover instance still held | 5.3 GiB | 6.2 GiB |
+| After `destroyBBApi()` (and, in the bench only, local verification) | 5.2 GiB, falling to 2.3 GiB once collected | 6.2 GiB, falling to 3.5 GiB after the next engine starts |
+| Staging pass (own bb.js instance, 2^17 SRS) | 2.3 GiB | 3.6 GiB |
+
+bb.js' WASM memory is capped at 2^16 pages = 4 GiB (wasm32; the browser build has no memory64), so the proofs themselves cannot exceed 4 GiB; the rest of
+the peak is the witness engine and zk-inputs memory that stays resident (about 2 GiB before the first proof starts). Measurements of what could lower it:
+
+| Change | Chrome | WebKit |
+| --- | --- | --- |
+| bb.js threads 1 / 4 / 8 / all (`navigator.hardwareConcurrency`, 30 here) | peak 5.4 / 5.3 / 5.5 / 5.6 GiB; prove 130 / 57 / 90 / 37 s | peak 6.0 / 6.7 / 6.8 / 6.2 GiB; prove 155 / 56 / 40 / 40 s |
+| Prove in a short-lived worker, terminated afterwards (so the witness engine and bb.js go with it) | peak 5.4 GiB (vs 5.5), still 5.3 GiB three seconds after the worker ended; prove 48 s (vs 47) | peak 7.3 GiB (vs 6.3); one run in three crashed the page, as did the inline one |
+| SRS fetched with the first proof instead of at warm-up (**kept**) | nothing held for visitors who only read the poll | same |
+
+Threads do not move the peak (memory is per instance, not per thread) and only cost time, so bb.js keeps its default. A worker returns nothing sooner and
+is worse in WebKit, so it was not adopted. Two things found on the way: the SDK decides "browser or Node" with `typeof window`, so its prover must not be run
+inside a Worker as it is (it would take the Node branch and try to cache the 128 MiB SRS in IndexedDB, which Chrome refuses with "serialized keys and/or
+value are too large"); and the first run in a page costs the SRS download (about 2 to 3 s here). What remains is structural: a 2^21-gate proof needs a 4 GiB
+wasm32 memory, so a lower peak needs a smaller circuit or a native prover, which is why phones are sent to the mobile app.
+
 `app/bench/` measures this in a real browser (`npm i --no-save playwright && npx playwright install webkit`; then
 `npx vite build -c bench/vite.config.ts`, `npx vite preview -c bench/vite.config.ts` and `node bench/run.mjs chromium|webkit secure-8192`).
 `SECURE_PROVING=1 npx vitest run secureBallot` proves and verifies a secure-8192 vote, re-vote and mask in Node, against the verification
