@@ -6,6 +6,7 @@ import {
   RATE_START_MS,
   RATE_WAIT_MS,
   ROOT_RETRY_MS,
+  ROOT_WAIT_MS,
   STALE_RETRIES,
   classifyRefusal,
   lostRace,
@@ -112,6 +113,9 @@ describe('stageWithRetries', () => {
     const never = harness(Array.from({ length: 100 }, () => UNKNOWN))
     await expect(never.run()).rejects.toBe(UNKNOWN)
     expect(never.used()).toBe(1)
+    // Never past the window, and nothing is sent after it.
+    expect(never.sleeps.reduce((a, b) => a + b, 0)).toBe(ROOT_WAIT_MS)
+    expect(never.sent).toHaveLength(ROOT_WAIT_MS / ROOT_RETRY_MS)
   })
 
   it('backs off and resends the same pass on 429 without spending a counter', async () => {
@@ -125,7 +129,10 @@ describe('stageWithRetries', () => {
   it('stops resending after the rate-limit window', async () => {
     const h = harness(Array.from({ length: 1000 }, () => BUSY))
     await expect(h.run()).rejects.toBe(BUSY)
-    expect(h.sleeps.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(RATE_WAIT_MS - RATE_MAX_MS)
+    expect(h.sleeps.reduce((a, b) => a + b, 0)).toBe(RATE_WAIT_MS)
+    // 0, 5, 15, 35, 75, 135, 195, 255 s: the wait after the last is cut to the window's end and no pass is sent after it.
+    expect(h.sent).toHaveLength(8)
+    expect(h.sleeps.at(-1)).toBe(45_000)
     expect(h.used()).toBe(1)
   })
 
