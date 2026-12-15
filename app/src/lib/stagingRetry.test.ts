@@ -9,6 +9,7 @@ import {
   ROOT_WAIT_MS,
   STALE_RETRIES,
   classifyRefusal,
+  findLanded,
   lostRace,
   retryLostRace,
   stageWithRetries,
@@ -249,5 +250,20 @@ describe('lost race', () => {
       throw dropped
     })
     await expect(retryLostRace(same, async () => false)).rejects.toBe(dropped)
+  })
+})
+
+describe('findLanded', () => {
+  const logs = [
+    { encryptedVoteHash: '0xAA', txHash: 'a' },
+    { encryptedVoteHash: '0xbb', txHash: 'b' },
+  ]
+  it('finds the input by its ciphertext hash, whatever the case', () => {
+    expect(findLanded(logs, '0xaa')?.txHash).toBe('a')
+    expect(findLanded(logs, '0xBB')?.txHash).toBe('b')
+  })
+  it('is undefined when the ciphertext is not in the slot', () => {
+    expect(findLanded(logs, '0xcc')).toBeUndefined()
+    expect(findLanded([], '0xaa')).toBeUndefined()
   })
 })
