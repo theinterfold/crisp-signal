@@ -6,7 +6,7 @@ import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { slotKeys } from '../lib/aztec'
 import { exportSecrets, importSecrets } from '../lib/backup'
-import { ballotBlocker } from '../lib/circuits'
+import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import type { Poll } from '../lib/polls'
@@ -108,6 +108,23 @@ function download(name: string, text: string) {
   link.download = name
   link.click()
   URL.revokeObjectURL(url)
+}
+
+/** Why a ballot cannot be made in this browser, with the way out as a link when there is one. */
+function BlockerNotice({ blocker }: { blocker: BallotBlocker }) {
+  return (
+    <Notice tone="warning">
+      {blocker.message}
+      {blocker.href && (
+        <>
+          {' '}
+          <a href={blocker.href} target="_blank" rel="noreferrer">
+            Get the CRISP mobile app
+          </a>
+        </>
+      )}
+    </Notice>
+  )
 }
 
 export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: Phase; options: string[]; title: string }) {
@@ -217,7 +234,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
           (closed ? (
             <p className="muted small">Voting has closed.</p>
           ) : blocker ? (
-            <Notice tone="warning">{blocker}</Notice>
+            <BlockerNotice blocker={blocker} />
           ) : (
             <>
               <p className="muted small" style={{ marginBottom: 12 }}>
@@ -265,7 +282,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             {phase === 'preparing' && <Notice>The committee is still generating this poll's key, or the keeper has not yet relayed it to Aztec. Voting opens once it is there.</Notice>}
             {phase === 'scheduled' && <Notice>Voting opens {formatDate(poll.opensAt)}.</Notice>}
             {phase === 'open' && !isRegistered && !blocker && <Notice>Verify your ID first; then choose an option.</Notice>}
-            {phase === 'open' && isRegistered && blocker && <Notice tone="warning">{blocker}</Notice>}
+            {phase === 'open' && isRegistered && blocker && <BlockerNotice blocker={blocker} />}
             {running?.kind === 'vote' && <Progress kind="vote" progress={running.progress} />}
             {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
             <button

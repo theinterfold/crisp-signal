@@ -210,9 +210,9 @@ the create page adds the wallet stack; a poll page loads the Aztec stack, the CR
 SDK and the CRISP SDK are dynamic imports, so even `import`ing `lib/vote.ts` pulls in none of them). The list therefore
 reads Ethereum only: its rows no longer show voter and input counts, which come from Aztec's logs on the poll's own page.
 When a poll page opens for a poll that is open or about to open it prepares the prover in the background
-(`lib/warmup.ts`), once and without proving: the Aztec session (wallet and PXE), the base circuits with bb.js's workers
-and 2^21-point SRS (started by computing the circuits' verification keys; for a secure-8192 poll only the circuits and the SRS
-download, since the instance that computes those keys takes gigabytes), and the staging pass's SRS. The vote, mask and
+(`lib/warmup.ts`), once and without proving: the Aztec session (wallet and PXE), the base circuits (for insecure-64 also bb.js's workers
+and 2^21-point SRS, started by computing the circuits' verification keys; for a secure-8192 poll only the circuits, since the instance
+that computes those keys takes gigabytes and the 128 MiB SRS is fetched with the first proof), and the staging pass's SRS. The vote, mask and
 registration flows reuse those objects, so the first proof starts without that wait. Hosting must keep sending the
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers bb.js's threads need.
 
@@ -245,7 +245,8 @@ A poll's BFV parameter set (`E3.paramSet`, read from Interfold) names the circui
 (`lib/circuits.ts`): set 4 is `insecure-64` (the Sepolia ciphernodes), set 3 is `secure-8192` (production). A
 `CrispAztec` deployment pins one pair of verification-key hashes, so it serves the polls of one set; the app checks, right after
 proving and before it spends a staging pass, that its proofs' keys hash to what the deployed contract holds. A poll of a set the
-app has no circuits for is refused before anything is registered or proved.
+app has no circuits for, or of a set other than the one the build's network runs (`PARAM_SET`: 4 on testnet, 3 on mainnet), is refused before
+anything is registered or proved.
 
 A secure-8192 ballot is large: its ciphertext is 369 kB (1.3 kB for insecure-64), and the two base proofs take 25 to 40 s and
 6 to 8 GB of memory in a desktop browser (measurements below), which no phone's browser has. The poll page therefore tells phone
