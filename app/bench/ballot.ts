@@ -12,7 +12,9 @@ type Preset = (typeof PRESETS)[number]
 const requested = params.get('preset') ?? 'secure-8192'
 const kind = params.get('kind') ?? 'vote'
 const threads = Number(params.get('threads') ?? 0)
-// bb.js sizes its thread pool from `navigator.hardwareConcurrency` inside its own worker, so a count is passed through the SDK's `Barretenberg.new` call.
+// bb.js sizes its thread pool from `navigator.hardwareConcurrency`. The published SDK offers no way to change that, so `?threads=N` only has an effect
+// when its `Barretenberg.new({ skipSrsInit: true })` call in node_modules/@crisp-e3/sdk/dist/index.js is patched to also pass
+// `threads: globalThis.__BB_THREADS` (how the thread rows of the README were measured).
 if (threads > 0) (globalThis as unknown as { __BB_THREADS: number }).__BB_THREADS = threads
 const logEl = document.getElementById('log')!
 const result: Record<string, unknown> = { threads, events: [] as { n: string; t: number }[], preset: requested, kind, crossOriginIsolated, userAgent: navigator.userAgent, stages: {} as Record<string, number> }
