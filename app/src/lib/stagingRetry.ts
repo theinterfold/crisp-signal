@@ -109,13 +109,14 @@ export const LOST_RACE_ATTEMPTS = 3
 const NOT_HEAD = 'parent is not the slot head'
 
 /**
- * Whether a failed `cast` lost the race for the slot. The contract's own revert says so. A dropped transaction does not say why, so it
- * counts only when the head has moved since the ballot was prepared.
+ * Whether a failed `cast` lost the race for the slot. A simulation that hits the contract's assert says `parent is not the slot head`. A
+ * transaction that was sent and reverted on-chain is reported by aztec.js as `Transaction <hash> reverted: reverted. Reason: unknown`, and
+ * a dropped one says nothing about why: neither names the cause, so they count only when the head has moved since the ballot was prepared.
  */
 export function lostRace(error: unknown, headMoved: boolean): boolean {
   const message = error instanceof Error ? error.message : String(error)
   if (message.includes(NOT_HEAD)) return true
-  return headMoved && /dropped/i.test(message)
+  return headMoved && /dropped|reverted/i.test(message)
 }
 
 export const LOST_RACE_GIVE_UP =

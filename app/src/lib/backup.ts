@@ -72,7 +72,7 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
     return [BigInt(id).toString(), key as Hex] as const
   })
   const counters = records(backup.stagingCounters, 'staging counters').map(([id, used]) => {
-    if (!POLL_ID.test(id) || typeof used !== 'number' || !Number.isInteger(used) || used < 0) {
+    if (!POLL_ID.test(id) || typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0) {
       throw new Error(`The backup's staging counter for poll ${id} is malformed.`)
     }
     return [BigInt(id).toString(), used] as const

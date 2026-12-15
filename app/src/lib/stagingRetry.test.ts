@@ -192,6 +192,9 @@ describe('lost race', () => {
     expect(lostRace(revert, false)).toBe(true)
     expect(lostRace(new Error('Transaction 0x1 was dropped'), true)).toBe(true)
     expect(lostRace(new Error('Transaction 0x1 was dropped'), false)).toBe(false)
+    const onChain = new Error('Transaction 0x1 reverted: reverted. Reason: unknown')
+    expect(lostRace(onChain, true)).toBe(true)
+    expect(lostRace(onChain, false)).toBe(false)
     expect(lostRace(new Error('boom'), true)).toBe(false)
   })
 
@@ -219,6 +222,20 @@ describe('lost race', () => {
     })
     await expect(retryLostRace(attempt, async () => true)).rejects.toBe(other)
     expect(attempt).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries an on-chain revert only if the head moved', async () => {
+    const reverted = new Error('Transaction 0x1 reverted: reverted. Reason: unknown')
+    const moved = vi.fn(async (n: number) => {
+      if (n === 1) throw reverted
+      return 'ok'
+    })
+    expect(await retryLostRace(moved, async () => true)).toBe('ok')
+    const same = vi.fn(async () => {
+      throw reverted
+    })
+    await expect(retryLostRace(same, async () => false)).rejects.toBe(reverted)
+    expect(same).toHaveBeenCalledTimes(1)
   })
 
   it('retries a dropped transaction only if the head moved', async () => {

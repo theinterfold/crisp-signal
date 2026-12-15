@@ -75,8 +75,15 @@ sequenceDiagram
   pass*, made in the browser with the voter's own slot key: it proves the sender holds the key of some
   registered slot, without saying which, and reveals a one-time tag, so each slot key can stage at most
   `staging_max_requests` ciphertexts per poll (votes and masks together; the app keeps the counter in
-  `localStorage`). Outsiders cannot fill the server's storage. If the server has not seen the census
-  root yet (a registration just landed), the app waits about 6 s and retries once with a fresh pass.
+  `localStorage`). Outsiders cannot fill the server's storage. What the app does with the server's refusals
+  (`app/src/lib/stagingRetry.ts`, as `stageWithNextPass` of CRISP):
+
+  | Refusal | Spent? | The app |
+  | --- | --- | --- |
+  | census root not seen yet (a registration just landed) | no | resends the same pass every 5 s for 3 minutes |
+  | census root superseded (someone registered since) | no | reads the census again and proves only the pass again, same counter, at most 3 times |
+  | pass already used | yes | proves with the next counter |
+  | rate limited (429) | no | resends the same pass after 5 s doubling to 60 s, for 5 minutes |
 - **Masks**: any registered voter can add an unsigned all-zero ballot to a uniformly random registered
   slot, or to their own. The circuit adds it to the slot's current ciphertext, so no choice changes, but on Aztec
   it is indistinguishable from a vote or a re-vote, which makes vote receipts unreliable.
@@ -277,7 +284,9 @@ minute or more per transaction, and keep the tab open. So is registering.
 - Verification trusts ZKPassport's circuits and its certificate registry on Aztec, which ZKPassport administers.
 - Polls that accept mock IDs (dev mode) are open to anyone. Only the testnet board can create them.
 - The Aztec account and the slot keys live in the browser's `localStorage`: clearing it forfeits a
-  registration. The poll page offers a backup download.
+  registration. The poll page offers a backup download and a restore. A backup carries the staging counters of each poll
+  as well as the keys, so a restored browser does not stage with passes the server has already used; restoring never replaces a key
+  the browser already holds and never lowers a counter.
 - Masks are opt-in: they protect only as far as voters actually submit them.
 - The Sepolia CRISP deployment uses a mock compute verifier; data availability is Avail Turing, bridged by VectorX.
 

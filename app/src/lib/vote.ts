@@ -242,7 +242,10 @@ async function buildCast(args: BuildCastArgs): Promise<CastArguments> {
   // The pass proves, without saying which, that the sender holds the key of SOME registered slot, so the server's storage cannot be
   // filled by outsiders; its tag limits each slot key to `maxRequests` stagings a round, votes and masks alike. Each pass takes the
   // next counter, and a pass whose tag the server spent has used its own; `stageWithRetries` says what every other refusal costs.
+  // Read again just before the first pass: voters may have registered since the census this ballot was proved against.
   let passCensus = args.census
+  const newest = await args.refreshCensus()
+  if (newest.leaves.length >= passCensus.leaves.length) passCensus = newest
   const prove = async (counter: number) => {
     args.onProgress({ step: 'pass', detail: `Proving you hold a registered slot, without saying which (a staging pass for the ${noun})` })
     try {
@@ -451,8 +454,18 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
         onProgress,
       })
       onProgress({ step: 'sending', detail: `Proving and sending the ${noun} to Aztec: about a minute, keep this tab open` })
-      const result = await client.cast(args)
-      return { txHash: result.txHash, args }
+      try {
+        const result = await client.cast(args)
+        return { txHash: result.txHash, args }
+      } catch (error) {
+        // A transaction reported dropped or reverted may have landed after all: if this very ciphertext is in the slot's chain, it is sent.
+        invalidateLogs()
+        const landed = (await slotLogs(client, e3Id, slot).catch(() => undefined))?.logs.find(
+          (log) => log.encryptedVoteHash.toLowerCase() === args.encryptedVoteHash.toLowerCase(),
+        )
+        if (landed) return { txHash: landed.origin.txHash, args }
+        throw error
+      }
     },
     async () => {
       invalidateLogs()
@@ -464,8 +477,10 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
   // From here the slot's head is this ciphertext, unless something landed after it.
   ciphertexts.set(e3Id, sent.args.encryptedVote)
   invalidateLogs()
+  onProgress({ step: 'sending', detail: 'Included on Aztec: checking it against the slot head' })
+  const head = await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash)
   onProgress({ step: 'done', detail: 'Included on Aztec' })
-  return { txHash: sent.txHash, head: await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash) }
+  return { txHash: sent.txHash, head }
 }
 
 /** A uniform index in `[0, total)`: rejection sampling, so no registrant gets more cover than another. */
