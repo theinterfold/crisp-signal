@@ -51,10 +51,10 @@ sequenceDiagram
 - **Registration** needs a ZKPassport app whose proofs are made with Aztec 6's prover (bb 6), at the
   circuits release the contract verifies. The browser makes a fresh throwaway Aztec account
   for this registration (never stored), asks the ZKPassport app for a `compressed` proof for the contract's domain
-  (`poll.theinterfold.com`), the round's scope (`scopeOf(e3Id)`), the age and nationality rules, and
+  (`poll-testnet.theinterfold.com` on the testnet), the round's scope (`scopeOf(e3Id)`), the age and nationality rules, and
   the Aztec account bound into the proof, then proves and sends
   `register` / `register_with_age` / `register_with_nationality` / `register_with_age_and_nationality`
-  in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
+  in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet (or by our own fee payer there too, when `VITE_FEE_FPC_ADDRESS` is set) and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
   Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
   the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
   instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) differs from what `@crisp-e3/aztec` 0.29.0 bundles in its class and in the proof capsule (`vk ‖ proof ‖ public_inputs ‖ circuit_version`), so `app/src/lib/register.ts` connects with its vendored artifact and builds that capsule.
@@ -184,7 +184,8 @@ both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTI
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
 | `VITE_AZTEC_NODE_URL` | Aztec testnet node (default `https://aztec-testnet.drpc.org`) |
 | `VITE_AZTEC_EXPLORER_URL` | Block explorer Aztec transactions and contracts link to (default `https://testnet.aztecscan.xyz`, Aztec-Scan's testnet instance: `/tx-effects/<hash>`, `/contracts/instances/<address>`) |
-| `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll.theinterfold.com`) |
+| `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll-testnet.theinterfold.com`) |
+| `VITE_FEE_FPC_ADDRESS` | testnet build, optional: a `CrispFpc` on the Aztec testnet (32-byte address). Set, fees are paid through it with the CRISP server's tickets, as on mainnet (the server needs its `FEE_*` variables); unset, Aztec's SponsoredFPC pays (see [FEES.md](FEES.md)). A malformed value fails the build/load. Mainnet uses `VITE_MAINNET_FEE_FPC_ADDRESS`, required |
 | `VITE_ZKPASSPORT_AZTEC_NETWORK` | testnet build, optional: `aztec_testnet` (default) or `aztec`. The proof is bound to the voter's account and this network. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
 | `VITE_IPFS_GATEWAY` | Reads poll metadata |
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |

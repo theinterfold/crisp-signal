@@ -21,7 +21,8 @@ export { isTicketSpent, ticketLive, type HeldTicket, type Ticket }
 /*
  * How the Aztec session pays its fees.
  *
- * - Testnet (no fee payer configured): the network's SponsoredFPC, which pays for every transaction.
+ * - Testnet without `VITE_FEE_FPC_ADDRESS`: the network's SponsoredFPC, which pays for every transaction. With it set, the testnet uses
+ *   our `CrispFpc` and the server's tickets exactly as mainnet does.
  * - Mainnet (`FEE_FPC_ADDRESS`, required by the build; there is no SponsoredFPC and no fallback to one): our `CrispFpc` (crisp repo,
  *   extensions/aztec/contracts/crisp_fpc). It pays for a transaction that carries a ticket: a single-use voucher the CRISP server
  *   signs for the throwaway account that sends the transaction, after checking the credential of the request (see below).

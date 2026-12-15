@@ -28,10 +28,13 @@ export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: st
   { name: 'VITE_MAINNET_ZKPASSPORT_DOMAIN', kind: 'domain', what: 'the domain the mainnet CrispAztec contract on Aztec was deployed with (ZKPassport proofs are bound to it)' },
 ]
 
+/** A 32-byte Aztec address (`0x` + 64 hex digits), not zero. */
+export const isAztecAddress = (value: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
+
 function valid(kind: Kind, value: string): boolean {
   // The check `config.ts` makes at runtime (mixed-case values must carry a valid checksum), so a value that passes here loads there.
   if (kind === 'address') return isAddress(value) && !/^0x0{40}$/.test(value)
-  if (kind === 'aztec address') return /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
+  if (kind === 'aztec address') return isAztecAddress(value)
   if (kind === 'url') return /^https:\/\/[^\s/]+(\/\S*)?$/.test(value)
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(value)
 }

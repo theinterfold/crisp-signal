@@ -1,6 +1,6 @@
 import { getAddress, isAddress, type Address, type Hex } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
-import { mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } from './networkEnv'
+import { isAztecAddress, mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } from './networkEnv'
 
 /*
  * One build serves one network, chosen by `VITE_NETWORK` (`testnet`, the default, or `mainnet`):
@@ -73,6 +73,13 @@ type NetworkConfig = {
   sibling: { label: string; url: string }
 }
 
+/** The optional testnet CrispFpc: unset means SponsoredFPC; a set value must be a 32-byte Aztec address. */
+function testnetFeeFpc(value: string | undefined): Hex | undefined {
+  if (!value) return undefined
+  if (!isAztecAddress(value)) throw new Error(`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address: ${value}`)
+  return value.toLowerCase() as Hex
+}
+
 function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | undefined } {
   return {
     name: 'testnet',
@@ -84,10 +91,11 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     // The Sepolia board; its CrispAztec (CRISP PR #27) verifies proofs bound to the Aztec network.
     board: address('VITE_BOARD_ADDRESS', env.VITE_BOARD_ADDRESS || '0x9a4cFc4df48328c5c7212C88984BD75D8281A869'),
     crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || 'https://private-crisp.theinterfold.com/aztec'),
-    feeFpc: undefined,
+    // Optional: a CrispFpc on the Aztec testnet turns on the server's fee tickets (as on mainnet); unset, Aztec's SponsoredFPC pays.
+    feeFpc: testnetFeeFpc(env.VITE_FEE_FPC_ADDRESS),
     aztecNodeUrl: trimSlashes(env.VITE_AZTEC_NODE_URL || 'https://aztec-testnet.drpc.org'),
     aztecExplorerUrl: trimSlashes(env.VITE_AZTEC_EXPLORER_URL || 'https://testnet.aztecscan.xyz'),
-    zkPassportDomain: env.VITE_ZKPASSPORT_DOMAIN || 'poll.theinterfold.com',
+    zkPassportDomain: env.VITE_ZKPASSPORT_DOMAIN || 'poll-testnet.theinterfold.com',
     zkPassportAztecNetwork: env.VITE_ZKPASSPORT_AZTEC_NETWORK || 'aztec_testnet',
     // Sepolia's ciphernodes run the insecure 64-degree set (id 4); it proves in seconds in a browser.
     paramSet: 4,
@@ -113,6 +121,7 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
   const problems = mainnetEnvProblems({
     VITE_MAINNET_BOARD_ADDRESS: env.VITE_MAINNET_BOARD_ADDRESS,
     VITE_MAINNET_CRISP_SERVER_URL: env.VITE_MAINNET_CRISP_SERVER_URL,
+    VITE_MAINNET_FEE_FPC_ADDRESS: env.VITE_MAINNET_FEE_FPC_ADDRESS,
     VITE_MAINNET_ZKPASSPORT_DOMAIN: env.VITE_MAINNET_ZKPASSPORT_DOMAIN,
   })
   if (problems.length > 0) throw mainnetEnvError(problems)
