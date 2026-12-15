@@ -9,7 +9,7 @@ import { Contract } from '@aztec-labs/aztec.js/contracts'
 import { Fr } from '@aztec-labs/foundation/curves/bn254'
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract'
 import { Capsule } from '@aztec-labs/stdlib/tx'
-import { getAddress, type Address } from 'viem'
+import { getAddress, type Address, type Hex } from 'viem'
 
 /*
  * The deployed `CrispAztec` and ZKPassport registry were built after `@crisp-e3/aztec` 0.29.0 and `@zkpassport/aztec` 0.1.0-beta shipped, and
@@ -43,6 +43,9 @@ export async function registrationCapsule(contract: AztecAddress, sender: AztecA
   return new Capsule(contract, new Fr(PROOF_CAPSULE_SLOT), fields, sender)
 }
 
+/** The capsule's fields, each as a 32-byte big-endian word, concatenated. */
+export const capsuleHex = (capsule: Capsule): Hex => `0x${capsule.data.map((field) => field.toBigInt().toString(16).padStart(64, '0')).join('')}`
+
 const artifactOf = async (name: 'CrispAztec' | 'ZKPassportRegistry') =>
   loadContractArtifact((await (name === 'CrispAztec' ? import('./zkpassport-registry/CrispAztec.json') : import('./zkpassport-registry/ZKPassportRegistry.json'))).default as never)
 
@@ -63,7 +66,17 @@ class DeployedCrispAztec extends CrispAztec {
     return new DeployedCrispAztec(session, contract as never, getAddress((result as { interfold: { toString(): string } }).interfold.toString()))
   }
 
-  override async register(args: { e3Id: bigint; slot: Address; proof: ProofResult }) {
+  /** The same contract as sent by another session: the sponsored transactions each have an account of their own (`createTransactionAccount`). */
+  withSession(session: AztecSession): DeployedCrispAztec {
+    return new DeployedCrispAztec(session, this.contract as never, this.interfold)
+  }
+
+  /**
+   * `onCapsule` gets the proof capsule as the fee service verifies it before a registration ticket (the fields as 32-byte big-endian
+   * words, `0x` hex). It is awaited before the transaction is built: the caller asks for the ticket there, because the ticket fixes the
+   * gas limits the transaction declares.
+   */
+  override async register(args: { e3Id: bigint; slot: Address; proof: ProofResult; onCapsule?: (capsule: Hex) => Promise<void> }) {
     const round = await this.getRound(args.e3Id)
     if (!round) throw new Error(`Round ${args.e3Id} is not open on Aztec yet`)
     const { zkpassport_registry } = await this.view<{ zkpassport_registry: Parameters<typeof registerZKPassportRegistry>[2] }>(this.contract.methods.get_config())
@@ -74,6 +87,7 @@ class DeployedCrispAztec extends CrispAztec {
     const withAge = round.minAge > 0n
     const withNationality = round.nationalityMode !== 0
     const capsule = await registrationCapsule(this.contract.address, this.session.address, args.proof, registrationSubproofs(round))
+    await args.onCapsule?.(capsuleHex(capsule))
     const methods = this.contract.methods
     const call =
       withAge && withNationality

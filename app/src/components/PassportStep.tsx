@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ZKPASSPORT_AZTEC_NETWORK, ZKPASSPORT_DOMAIN } from '../config'
 import { crispAztecProgramAbi } from '../lib/abi'
-import { getClient, getSession, loadRound, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
+import { createTransactionAccount, getClient, loadRound, type TransactionAccount, useEngineStep, loadZkPassportRequirements, slotKeys } from '../lib/aztec'
 import { errorMessage } from '../lib/format'
 import { boardAllowsMockDocuments, rulesOfAztecRound, useRulesCheck, type Poll } from '../lib/polls'
 import { registerSlot } from '../lib/vote'
@@ -24,9 +24,10 @@ const STATUS_TEXT: Record<Status, string> = {
 /**
  * Proves eligibility with ZKPassport and registers the voter's slot in the poll's census on Aztec: one registration per document.
  *
- * The `compressed` proof is bound to this browser's Aztec account, which proves and sends `register` from the browser; no
- * Ethereum wallet is needed. The slot registered is an EVM key made for this poll and kept in this browser, so nothing links the
- * voter's account, document and slot on chain.
+ * The `compressed` proof is bound to a fresh Aztec account made for this registration alone (and never stored), which proves
+ * and sends `register` from the browser; no Ethereum wallet is needed. The slot registered is an EVM key made for this poll and kept
+ * in this browser, so nothing links the account, the document and the slot on chain, and nothing links this account to the voter's
+ * later transactions (each is sent from an account of its own).
  */
 export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title: string; onRegistered: () => void }) {
   const queryClient = useQueryClient()
@@ -36,6 +37,11 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
   const [error, setError] = useState<string>()
   const [request, setRequest] = useState<PassportRequest>()
   const requestRef = useRef<PassportRequest>()
+  // The account the proof is bound to: it must send the registration, so it is made before the proof is asked for.
+  const accountRef = useRef<TransactionAccount>()
+  // The proof of a registration that failed, kept with its account (and the account's ticket): the retry sends the same transaction again
+  // with the same ticket. A new scan makes a new account and asks for a new ticket, which the server refuses while the first is still valid.
+  const [retryable, setRetryable] = useState<ProofSummary>()
   const engine = useEngineStep()
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -69,19 +75,25 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
   }
 
   async function register(proof: ProofSummary) {
+    setRetryable(undefined)
     setStatus('registering')
     // The phone is still told the verdict: hide the code, and cancel the request once the registration is over.
     setRequest(undefined)
     try {
-      await registerSlot({ e3Id: poll.e3Id, proof: proof.result })
+      const account = accountRef.current
+      if (!account) throw new Error('The account the proof is bound to is gone; start again.')
+      await registerSlot({ e3Id: poll.e3Id, proof: proof.result, account })
       await finished()
     } catch (e) {
       console.error('Registration failed', e)
+      setRetryable(proof)
       fail(`${errorMessage(e)} (ZKPassport proof ${proof.name ?? 'unnamed'}, circuits ${proof.version ?? 'unknown'})`)
     }
   }
 
   async function start() {
+    setRetryable(undefined)
+    accountRef.current = undefined
     setError(undefined)
     setStatus('opening')
     try {
@@ -91,7 +103,9 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       const scope = await publicClient.readContract({ address: poll.program, abi: crispAztecProgramAbi, functionName: 'scopeOf', args: [poll.e3Id] })
       // Made before anything is registered with it, so a crash cannot orphan a registration.
       slotKeys.getOrCreate(poll.e3Id)
-      const [session, client] = await Promise.all([getSession(), getClient()])
+      const client = await getClient()
+      const account = await createTransactionAccount()
+      accountRef.current = account
       const requirements = await loadZkPassportRequirements(client)
       // Eligibility is what the round on Aztec holds (it enforces every registration): the ZKPassport request is made from it, and a
       // poll whose round differs from what Ethereum announced, or asks for mock documents of a board that refuses them, is refused.
@@ -109,7 +123,7 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
           rules,
           validitySeconds: requirements.validitySeconds,
           purpose: `Check you are eligible to vote in "${title}"`,
-          aztecAddress: session.address.toString(),
+          aztecAddress: account.address.toString(),
           aztecNetwork,
           expected: { circuitsVersion: requirements.circuitsVersion },
           onProof: (proof) => {
@@ -156,9 +170,14 @@ export function PassportStep({ poll, title, onRegistered }: { poll: Poll; title:
       {blocked && <Notice tone="error">{blocked} Do not register for this poll.</Notice>}
       {check.error && <Notice tone="warning">Could not check the poll's nationality rule: {errorMessage(check.error)}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
+      {!busy && retryable && (
+        <button className="btn block" onClick={() => void register(retryable)}>
+          Retry the registration (same proof)
+        </button>
+      )}
       {!busy && (
-        <button className="btn block" disabled={!rulesVerdict?.ok} onClick={start}>
-          Verify with ZKPassport
+        <button className={retryable ? 'btn ghost block' : 'btn block'} disabled={!rulesVerdict?.ok} onClick={start}>
+          {retryable ? 'Scan again instead' : 'Verify with ZKPassport'}
         </button>
       )}
       {busy && !registering && (

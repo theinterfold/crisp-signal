@@ -35,6 +35,11 @@ type NetworkConfig = {
   board: Address
   /** The CRISP server running in Aztec mode (`PROGRAM_KIND=aztec`): it stages ciphertexts and attests availability. */
   crispServerUrl: string
+  /**
+   * The `CrispFpc` that pays voters' fees (32-byte Aztec address). Mainnet has no SponsoredFPC, so it is required there; the testnet
+   * is sponsored by Aztec's SponsoredFPC and has none. Its tickets come from `crispServerUrl` (`/voting/remote-input/fee-ticket`).
+   */
+  feeFpc: Hex | undefined
   /** The Aztec node voters transact through, and the one polls are read from. */
   aztecNodeUrl: string
   /** Aztec-Scan's instance for the network of the node above. Its pages are `/tx-effects/<hash>` and `/contracts/instances/<address>`. */
@@ -79,6 +84,7 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     // The Sepolia board; its CrispAztec (CRISP PR #27) verifies proofs bound to the Aztec network.
     board: address('VITE_BOARD_ADDRESS', env.VITE_BOARD_ADDRESS || '0x9a4cFc4df48328c5c7212C88984BD75D8281A869'),
     crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || 'https://private-crisp.theinterfold.com/aztec'),
+    feeFpc: undefined,
     aztecNodeUrl: trimSlashes(env.VITE_AZTEC_NODE_URL || 'https://aztec-testnet.drpc.org'),
     aztecExplorerUrl: trimSlashes(env.VITE_AZTEC_EXPLORER_URL || 'https://testnet.aztecscan.xyz'),
     zkPassportDomain: env.VITE_ZKPASSPORT_DOMAIN || 'poll.theinterfold.com',
@@ -118,6 +124,7 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
     interfold: '0x28cF63B459e6218C69EA97ea7D90541cf648c715',
     board: address('VITE_MAINNET_BOARD_ADDRESS', env.VITE_MAINNET_BOARD_ADDRESS),
     crispServerUrl: trimSlashes(env.VITE_MAINNET_CRISP_SERVER_URL),
+    feeFpc: env.VITE_MAINNET_FEE_FPC_ADDRESS.toLowerCase() as Hex,
     // Aztec mainnet ("Alpha", 6.0.0): L1 chain 1, rollup version 2070860440.
     aztecNodeUrl: trimSlashes(env.VITE_MAINNET_AZTEC_NODE_URL || 'https://aztec-mainnet.drpc.org'),
     aztecExplorerUrl: trimSlashes(env.VITE_MAINNET_AZTEC_EXPLORER_URL || 'https://aztecscan.xyz'),
@@ -145,6 +152,9 @@ export const IS_MAINNET = NETWORK.name === 'mainnet'
 export const CHAIN = NETWORK.chain
 export const RPC_URL = NETWORK.rpcUrl
 export const CRISP_SERVER_URL = NETWORK.crispServerUrl
+export const FEE_FPC_ADDRESS = NETWORK.feeFpc
+/** Where the CRISP server issues fee tickets (`CrispFpc` vouchers). */
+export const FEE_TICKET_URL = `${NETWORK.crispServerUrl}/voting/remote-input/fee-ticket`
 export const AZTEC_NODE_URL = NETWORK.aztecNodeUrl
 export const AZTEC_EXPLORER_URL = NETWORK.aztecExplorerUrl
 export const ZKPASSPORT_DOMAIN = NETWORK.zkPassportDomain

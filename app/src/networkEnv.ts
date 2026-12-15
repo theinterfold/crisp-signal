@@ -14,7 +14,7 @@ export function parseNetwork(value: string | undefined): NetworkName {
   throw new Error(`VITE_NETWORK must be "testnet" or "mainnet", not "${value}".`)
 }
 
-type Kind = 'address' | 'url' | 'domain'
+type Kind = 'address' | 'aztec address' | 'url' | 'domain'
 
 /**
  * What a mainnet build cannot invent: deployments that are not ours to make and values only their deployer knows. Everything else
@@ -24,12 +24,14 @@ type Kind = 'address' | 'url' | 'domain'
 export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: string }[] = [
   { name: 'VITE_MAINNET_BOARD_ADDRESS', kind: 'address', what: 'the CrispSignalAztec board deployed on Ethereum mainnet (its mock-documents flag must be false)' },
   { name: 'VITE_MAINNET_CRISP_SERVER_URL', kind: 'url', what: 'the CRISP server in Aztec mode that serves mainnet rounds' },
+  { name: 'VITE_MAINNET_FEE_FPC_ADDRESS', kind: 'aztec address', what: 'the CrispFpc deployed on Aztec mainnet, which pays voters\' fees (mainnet has no SponsoredFPC, and the build never falls back to one)' },
   { name: 'VITE_MAINNET_ZKPASSPORT_DOMAIN', kind: 'domain', what: 'the domain the mainnet CrispAztec contract on Aztec was deployed with (ZKPassport proofs are bound to it)' },
 ]
 
 function valid(kind: Kind, value: string): boolean {
   // The check `config.ts` makes at runtime (mixed-case values must carry a valid checksum), so a value that passes here loads there.
   if (kind === 'address') return isAddress(value) && !/^0x0{40}$/.test(value)
+  if (kind === 'aztec address') return /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
   if (kind === 'url') return /^https:\/\/[^\s/]+(\/\S*)?$/.test(value)
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(value)
 }

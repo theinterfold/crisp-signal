@@ -54,7 +54,7 @@ sequenceDiagram
   (`poll.theinterfold.com`), the round's scope (`scopeOf(e3Id)`), the age and nationality rules, and
   the Aztec account bound into the proof, then proves and sends
   `register` / `register_with_age` / `register_with_nationality` / `register_with_age_and_nationality`
-  in the browser. Fees are paid by Aztec's SponsoredFPC, so voters need no wallet and no gas.
+  in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
   Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
   the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
   instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) differs from what `@crisp-e3/aztec` 0.29.0 bundles in its class and in the proof capsule (`vk ‖ proof ‖ public_inputs ‖ circuit_version`), so `app/src/lib/register.ts` connects with its vendored artifact and builds that capsule.
