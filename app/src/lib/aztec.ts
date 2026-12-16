@@ -263,6 +263,7 @@ async function createSession(): Promise<AztecSession> {
       wallet,
       address: reader.address,
       fee: sessionFee(setup),
+      nextFee: async () => session.fee,
       rollupVersion: await node.getVersion(),
       l1ChainId: await node.getChainId(),
       stop: () => wallet.stop(),
@@ -307,7 +308,7 @@ export async function createTransactionAccount(): Promise<TransactionAccount> {
     held,
     transaction: () => {
       // The client keeps this session object: `pay` sets its `fee` before anything is sent (until then it is the setup's guard).
-      const sender: AztecSession = { ...session, address: account.address, fee: sessionFee(setup) }
+      const sender: AztecSession = { ...session, address: account.address, fee: sessionFee(setup), nextFee: async () => sender.fee }
       return {
         client: base.withSession(sender),
         pay: async (request) => {

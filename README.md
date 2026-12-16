@@ -57,7 +57,7 @@ sequenceDiagram
   in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet (or by our own fee payer there too, when `VITE_FEE_FPC_ADDRESS` is set) and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
   Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
   the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
-  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) differs from what `@crisp-e3/aztec` 0.29.0 bundles in its class and in the proof capsule (`vk ‖ proof ‖ public_inputs ‖ circuit_version`), so `app/src/lib/register.ts` connects with its vendored artifact and builds that capsule.
+  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) is the class `@crisp-e3/aztec` 0.30.0 inlines (the capsule is the SDK's `registrationCapsule`), so `app/src/lib/register.ts` still connects with its vendored artifact and checks the class.
   The Aztec engine (PXE, account, contract) starts in the background when the app opens; registration shows the step it is on.
   The registered slot is an EVM key made for this poll and kept in `localStorage`, so the voter's
   account and the slot are not linked on chain.
@@ -137,7 +137,7 @@ After changing the contracts, regenerate the app's ABI from `contracts/out` into
 
 ```sh
 cd app
-npm install             # @crisp-e3/sdk and @crisp-e3/aztec 0.29.0 from npm
+npm install             # @crisp-e3/sdk and @crisp-e3/aztec 0.30.0 from npm
 cp .env.example .env    # set PINATA_JWT; the testnet defaults are today's testnet deployment
 npm run dev             # http://localhost:5180
 npm run build
@@ -172,12 +172,9 @@ Error: VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incom
 On Vercel, the production site's project sets `VITE_NETWORK=mainnet` and the `VITE_MAINNET_*` variables; the testnet project sets
 `VITE_NETWORK=testnet` (with the unprefixed testnet variables below).
 
-The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.29.0 from npm. The ZKPassport round client (`CrispAztec`,
+The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.30.0 from npm. The ZKPassport round client (`CrispAztec`,
 `nationalityCommitment`) comes from the `@crisp-e3/aztec/passport` entry; `package.json` overrides `@crisp-e3/sdk` so
 both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTIONS=--max-old-space-size=8192`.
-
-Temporary: `@crisp-e3/aztec` 0.29.0 `CrispAztec.getRound` reads `get_round().input_limit`, which the contract renamed `census_limit`
-(CRISP #33), so `DeployedCrispAztec` overrides `getRound`. Remove the override once an SDK release reads `census_limit`.
 
 Every new `CrispAztec` deploy also needs the vendored artifact swapped (`app/src/lib/zkpassport-registry/CrispAztec.json`, see its
 README: the app refuses any other class), and a real registration and vote through the site before announcing.
