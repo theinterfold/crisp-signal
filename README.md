@@ -57,7 +57,7 @@ sequenceDiagram
   in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet (or by our own fee payer there too, when `VITE_FEE_FPC_ADDRESS` is set) and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
   Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
   the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
-  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP PR #27) is the class `@crisp-e3/aztec` 0.30.0 inlines (the capsule is the SDK's `registrationCapsule`), so `app/src/lib/register.ts` still connects with its vendored artifact and checks the class.
+  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP main `12f0f22`) is the class `@crisp-e3/aztec` 0.30.0 inlines (the capsule is the SDK's `registrationCapsule`), so `app/src/lib/register.ts` still connects with its vendored artifact and checks the class.
   The Aztec engine (PXE, account, contract) starts in the background when the app opens; registration shows the step it is on.
   The registered slot is an EVM key made for this poll and kept in `localStorage`, so the voter's
   account and the slot are not linked on chain.
