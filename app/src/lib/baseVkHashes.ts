@@ -1,6 +1,6 @@
 /**
  * The Poseidon2 hashes of the verification keys of the two base circuits (`user_data_encryption`, `crisp`, `noir-recursive-no-zk`) of each
- * BFV preset in `@crisp-e3/sdk` 0.29.0: what a `CrispAztec` deployment is constructed with (`encryptionVkHash`, `crispVkHash`) and what `cast`
+ * BFV preset in `@crisp-e3/sdk` 0.30.0: what a `CrispAztec` deployment is constructed with (`encryptionVkHash`, `crispVkHash`) and what `cast`
  * compares every ballot's proofs with. Measured with bb.js (Chrome, WebKit, Node) and the mobile app's native Barretenberg, which agree.
  * Kept here for the tests and the deployment checklist; a new SDK release that changes the circuits changes them.
  */

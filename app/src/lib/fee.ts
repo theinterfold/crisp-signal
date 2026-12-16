@@ -180,8 +180,7 @@ export function sessionFee(setup: FeeSetup): AztecSession['fee'] {
   if (setup.kind === 'sponsored') return { paymentMethod: setup.paymentMethod }
   const refuse = () => Promise.reject(new Error('A sponsored transaction needs a fee ticket for its own request: send it from its own account.'))
   const guard: FeePaymentMethod = { getAsset: refuse, getFeePayer: refuse, getGasSettings: () => undefined, getExecutionPayload: refuse }
-  // The SDK types a payment method as the SponsoredFeePaymentMethod up to 0.29; from 0.30 on as any FeePaymentMethod.
-  return { paymentMethod: guard as never } as never
+  return { paymentMethod: guard }
 }
 
 /**
@@ -204,7 +203,7 @@ export async function feeForTransaction(setup: FeeSetup, account: AztecAddress, 
   }
   const paymentMethod = await ticketPaymentMethod(setup.fpc, ticket)
   return {
-    paymentMethod: paymentMethod as never,
+    paymentMethod,
     gasSettings: {
       gasLimits: new Gas(Number(maxDaGas), Number(maxL2Gas)),
       teardownGasLimits: new Gas(0, 0),
