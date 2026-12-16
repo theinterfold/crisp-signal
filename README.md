@@ -176,6 +176,12 @@ The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.29.0 from npm. The ZKPasspo
 `nationalityCommitment`) comes from the `@crisp-e3/aztec/passport` entry; `package.json` overrides `@crisp-e3/sdk` so
 both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTIONS=--max-old-space-size=8192`.
 
+Temporary: `@crisp-e3/aztec` 0.29.0 `CrispAztec.getRound` reads `get_round().input_limit`, which the contract renamed `census_limit`
+(CRISP #33), so `DeployedCrispAztec` overrides `getRound`. Remove the override once an SDK release reads `census_limit`.
+
+Every new `CrispAztec` deploy also needs the vendored artifact swapped (`app/src/lib/zkpassport-registry/CrispAztec.json`, see its
+README: the app refuses any other class), and a real registration and vote through the site before announcing.
+
 | Variable | Purpose |
 |---|---|
 | `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
