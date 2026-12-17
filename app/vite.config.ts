@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-only
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
-import { contentSecurityPolicy } from './src/csp'
+import { contentSecurityPolicy, uncoveredBy } from './src/csp'
 import { DEFAULT_HOSTS } from './src/networkDefaults'
 import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './src/networkEnv'
 
@@ -94,23 +96,32 @@ function requireNetworkEnv(): Plugin {
  * defaults and overrides `config.ts` reads. Not applied under `vite dev` or `vite preview`, whose hot reload and source maps need eval.
  */
 function contentSecurityPolicyTag(): Plugin {
-  let mode = 'production'
+  let policy = ''
   return {
     name: 'crisp-signal-csp',
     apply: 'build',
-    configResolved: (config) => void (mode = config.mode),
+    // Resolved before the bundle is made, so a build the header of `vercel.json` would block fails at once, not after minutes.
+    configResolved(config) {
+      const env = loadEnv(config.mode, process.cwd(), 'VITE_')
+      const mainnet = parseNetwork(env.VITE_NETWORK) === 'mainnet'
+      const crispServer = mainnet ? env.VITE_MAINNET_CRISP_SERVER_URL : env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer
+      const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
+      const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
+      const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
+      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway })
+      // The header of `vercel.json` also applies and cannot depend on the build: refuse a build whose hosts it would block.
+      const vercel = JSON.parse(readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
+      const header = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy')?.value ?? ''
+      const blocked = uncoveredBy(header, policy)
+      if (blocked.length > 0) {
+        throw new Error(
+          `The Content-Security-Policy header of vercel.json does not allow ${blocked.join(', ')}, which this build connects to: add them to HEADER_CONNECT_HOSTS in src/csp.ts and to the header in vercel.json (a test keeps the two equal).`,
+        )
+      }
+    },
     transformIndexHtml: {
       order: 'pre',
-      handler() {
-        const env = loadEnv(mode, process.cwd(), 'VITE_')
-        const mainnet = parseNetwork(env.VITE_NETWORK) === 'mainnet'
-        const crispServer = mainnet ? env.VITE_MAINNET_CRISP_SERVER_URL : env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer
-        const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
-        const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
-        const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
-        const content = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway })
-        return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' }]
-      },
+      handler: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
     },
   }
 }

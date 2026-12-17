@@ -70,11 +70,13 @@ sequenceDiagram
   itself and checks the ballot is encrypted to the key it stored, and the proofs never leave the
   device), staged with the CRISP server, which attests availability, and cast on Aztec. Voters can
   recast; the latest ballot counts. A new input has to build on the slot's latest one, so the app fetches that
-  ciphertext **by its hash** from the CRISP server (`GET /availability/objects/{hash}`, checked against the hash Aztec logged) as soon
-  as the input is in a block, for every input alike, so the server cannot tell a re-vote from a mask by the requests. It also keeps
-  the newest ciphertext it cast per poll in IndexedDB (dropped when a newer one lands or the poll closes) as a fallback. **Integration
-  point:** the server route that serves *staged* (not yet proven) bytes by hash is CRISP's audit H-2 change; until it lands the app falls
-  back to `state/previous-ciphertext` (proven heads only), and a mask on another voter's slot can delay its owner for one to two hours.
+  ciphertext **by its hash** from the CRISP server as soon as the input is in a block, for every input alike:
+  `GET /availability/objects/{0x hash}?e3_id={decimal e3 id}` (CRISP #69; 200 `application/octet-stream`, anything else means "not
+  available"), checked against the hash Aztec logged, under a 30 s timeout and a 1 MiB cap read as a stream. When that is not a 200,
+  the app **always** also asks `state/previous-ciphertext` (the proven head), whatever it holds itself, and then uses whichever copy matches the
+  hash, its own included, so a re-vote and a mask make the same requests however the server answers (a server that picks which requests
+  fail cannot tell them apart). The newest ciphertext the browser wrote to each slot is kept in IndexedDB, keyed by poll and slot (the
+  voter's own slot keeps its entry when they mask someone else's), and dropped when a newer one lands or the poll closes.
 - **Staging passes**: before attesting a ciphertext the server checks a zero-knowledge *staging
   pass*, made in the browser with the voter's own slot key: it proves the sender holds the key of some
   registered slot, without saying which, and reveals a one-time tag, so each slot key can stage at most
@@ -91,8 +93,8 @@ sequenceDiagram
 - **Masks**: any registered voter can add an unsigned all-zero ballot to a uniformly random registered
   slot, or to their own. The circuit adds it to the slot's current ciphertext, so no choice changes, but on Aztec
   it is indistinguishable from a vote or a re-vote, which makes vote receipts unreliable. The next ballot of the masked voter builds on
-  the mask, so masking a *random* voter can delay them (until the server serves the mask's bytes, or Aztec proves its epoch): the page
-  says so and asks for confirmation. Masking one's own slot delays nobody.
+  the mask, so masking a *random* voter can delay them (until the server serves the mask's bytes by hash, normally at once, or, if it
+  cannot, until Aztec proves the epoch: one to two hours): the page says so and asks for confirmation. Masking one's own slot delays nobody.
 - **Results** are 1-2 hours slower than on Ethereum alone: after voting closes, the round's input root
   reaches Ethereum only once Aztec has proven the epoch (the program waits at least its
   `remoteFinalityWindow`, 3 hours on the current deployment, inside the Interfold's compute window);
@@ -126,10 +128,13 @@ Ethereum announced.
 **Refunds.** The board is the E3's requester, so a failed poll's refund and, in a rare edge case, a payment Interfold sends straight to the
 requester (a round that completes with no active committee node left) reach the board, not the creator. At `createPoll` the board stores
 the refund manager Interfold snapshotted for the E3 (`refundManagerOf(pollId)`) and the fee paid (`feePaid(pollId)`), so `claimRefund`
-works even if the DAO later replaces the Interfold's refund manager. `recoverDirectPayment(pollId)` lets the creator of a *completed*
-poll take what the board holds, at most `feePaid - returned` for that poll (`returned` counts refunds already forwarded) and never more than
-its balance. The board cannot tell whose money a balance is, so two creators' strays would be first come, first served up to each one's
-own fee. Boards deployed before this change have neither function.
+works even if the DAO later replaces the Interfold's refund manager. `recoverDirectPayment(pollId)` lets the creator of a poll take money
+Interfold sent straight to the board, which it does only when a round completes with **no active committee node**: the board requires the
+E3 to be `Complete` and the registry to list no active node for it, then returns at most `feePaid - returned` for that poll (`returned`
+counts refunds already forwarded), never more than its balance. It cannot see how much Interfold sent or whose tokens a balance is, so two
+polls that both qualify share the balance first come, first served up to each one's fee; and a node expelled from a committee *after* a
+normal settlement would make that poll qualify too. Neither can touch anything but money already stranded in the board. Boards deployed before
+this change have neither function.
 
 Deploy (needs a funded key and the Aztec CRISP program of the network). The script picks the Interfold and the flag from the chain:
 Sepolia gets the Sepolia Interfold and `allowMockDocuments = true`, Ethereum mainnet gets the mainnet Interfold and `false`, any other chain
@@ -341,11 +346,14 @@ compute window is 7 days, the decryption window 6 hours and the whole round at m
   CID's content (CIDv1 raw sha2-256, `bafkrei…`, what Pinata gives these documents; any other form is refused), and after `/api/pin` it
   checks the CID it got back against the document it sent before the creator pays. Voting waits until the labels are verified and there is one per
   option.
-- **Content-Security-Policy.** A production build puts a policy first in the page (`src/csp.ts`, from the hosts the build is configured
-  with): scripts only from the site plus `wasm-unsafe-eval`, workers from the site and `blob:`, `connect-src` only the CRISP server, the
-  Aztec node, the Ethereum endpoint, the IPFS gateway, the SRS hosts of bb.js, ZKPassport and WalletConnect. `app/vercel.json` adds
-  `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff` and `Referrer-Policy: no-referrer`. It exists because the slot keys sit in
-  `localStorage`. A host the app starts using must be added to `src/csp.ts`.
+- **Content-Security-Policy**, twice. A production build puts a policy first in the page as a `<meta>` tag (`src/csp.ts`, from the hosts the
+  build is configured with): scripts only from the site plus `wasm-unsafe-eval`, workers from the site and `blob:`, `connect-src` only the CRISP
+  server, the Aztec node, the Ethereum endpoint, the IPFS gateway, the SRS hosts of bb.js, ZKPassport and WalletConnect. A `<meta>` policy does
+  not govern a worker's own script, so `app/vercel.json` also sends a policy as a **header** (the same directives, with a superset of the
+  hosts, `https://*.theinterfold.com`, `*.drpc.org`, `ethereum-rpc.publicnode.com`, `gateway.pinata.cloud`, plus `frame-ancestors 'none'`),
+  with `X-Frame-Options`, `nosniff` and `Referrer-Policy: no-referrer`. Both apply, so a page is bound by the narrower. A build whose server,
+  node, Ethereum endpoint or gateway the header does not allow **fails at build time**, naming the host: add it to `HEADER_CONNECT_HOSTS` in
+  `src/csp.ts` and to the header in `vercel.json` (a test keeps them equal). It exists because the slot keys sit in `localStorage`.
 - `vercel.json` runs `npm ci` (the lockfile is npm's; the `packageManager` field is gone).
 
 ### Parameter sets

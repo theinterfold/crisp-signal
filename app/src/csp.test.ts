@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { contentSecurityPolicy } from './csp'
+import { contentSecurityPolicy, headerPolicy, uncoveredBy } from './csp'
 
 const hosts = {
   crispServer: 'https://crisp.example.org/aztec',
@@ -42,5 +43,35 @@ describe('the Content-Security-Policy of a build', () => {
     expect(connect).toContain('https://node.example.net:8080')
     expect(connect).toContain('https://ipfs.example.net')
     expect(connect).not.toContain('drpc.org')
+  })
+})
+
+describe('the policy sent as a header (vercel.json)', () => {
+  const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
+  const header = vercel.headers[0].headers.find((h) => h.key === 'Content-Security-Policy')!.value
+
+  it('is the one csp.ts builds, so workers and pages are held to the same rules, and it forbids framing', () => {
+    expect(header).toBe(headerPolicy())
+    expect(header).toContain("frame-ancestors 'none'")
+    expect(header).toContain("worker-src 'self' blob:")
+  })
+
+  it('covers the hosts of a default testnet and mainnet build', () => {
+    for (const build of [
+      { crispServer: 'https://private-crisp.theinterfold.com/aztec', aztecNode: 'https://aztec-testnet.drpc.org', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' },
+      { crispServer: 'https://crisp.theinterfold.com', aztecNode: 'https://aztec-mainnet.drpc.org', l1Rpc: 'https://ethereum-rpc.publicnode.com', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' },
+    ]) {
+      expect(uncoveredBy(header, contentSecurityPolicy(build))).toEqual([])
+    }
+  })
+
+  it('names the hosts a build uses that it does not allow, so the build can fail instead of the page', () => {
+    const custom = contentSecurityPolicy({ crispServer: 'https://crisp.example.org', aztecNode: 'https://node.example.net:8080', ipfsGateway: 'https://ipfs.example.net/ipfs/' })
+    expect(uncoveredBy(header, custom)).toEqual(['https://crisp.example.org', 'https://node.example.net:8080', 'https://ipfs.example.net'])
+    // A wildcard needs a label in front of the suffix: the bare domain and look-alike suffixes are not covered.
+    expect(uncoveredBy(header, contentSecurityPolicy({ crispServer: 'https://theinterfold.com', aztecNode: 'https://evil-theinterfold.com', ipfsGateway: 'https://gateway.pinata.cloud' }))).toEqual([
+      'https://theinterfold.com',
+      'https://evil-theinterfold.com',
+    ])
   })
 })

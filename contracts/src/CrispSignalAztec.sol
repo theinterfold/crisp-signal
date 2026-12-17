@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IE3RefundManager, IInterfold} from "./interfaces/IInterfold.sol";
+import {ICiphernodeRegistry, IE3RefundManager, IInterfold} from "./interfaces/IInterfold.sol";
 
 /// @notice The part of `CRISPAztecProgram` the board reads.
 interface ICrispAztecProgram {
@@ -96,6 +96,7 @@ contract CrispSignalAztec {
     error UnknownPoll(uint256 pollId);
     error NotCreator(address caller);
     error PollNotComplete(uint256 pollId);
+    error CommitteeNotEmpty(uint256 pollId);
     error NothingToRecover(uint256 pollId);
 
     constructor(IInterfold interfold, address crispProgram, bool allowMockDocuments) {
@@ -169,17 +170,25 @@ contract CrispSignalAztec {
         emit RefundForwarded(pollId, poll.creator, amount);
     }
 
-    /// @notice Recovers money Interfold paid straight to this contract as the requester of a completed poll (it does so when a round
-    ///         completes with no active committee node left; the board gets no callback and the money would stay here for ever).
-    /// @dev The board cannot tell whose money a balance is, so the recovery is bounded instead: only the poll's creator, only once the
-    ///      E3 is complete, at most what the creator paid for the poll minus what the board has already returned for it, and never
-    ///      more than the board holds. Interfold pays out at most the fee of the E3, so the creator of a poll recovers at most what
-    ///      was theirs unless another creator's direct payment sits here too, in which case it is first come, first served up to each
-    ///      creator's own fee.
+    /// @notice Recovers money Interfold paid straight to this contract as the requester of a completed poll. Interfold does so only when
+    ///         a round completes with no active committee node left (`InterfoldPricing.distributeRewards`, `activeLength == 0`); it gives the
+    ///         board no callback, so the money would stay here for ever.
+    /// @dev What the board can check, and what it cannot:
+    ///      - It can check the case itself: the poll's E3 is `Complete` and the ciphernode registry shows no active committee node for it.
+    ///        A round with any active node at settlement pays the nodes, never the requester, so a poll with active nodes is refused.
+    ///      - It cannot see how much Interfold sent (`e3Payments` is zeroed when it settles), nor whose tokens a balance is. The recovery is
+    ///        therefore bounded: only the poll's creator, at most what they paid for the poll minus what the board already returned for it
+    ///        (`feePaid - returned`), and never more than the board holds.
+    ///      Residual risk, accepted: (1) if two polls qualify, their creators share the board's balance first come, first served, each up
+    ///      to their own fee; (2) the registry's active list is read now, so a node expelled from a committee after a normal settlement
+    ///      would make a normally paid poll qualify, and its creator could then take up to their fee from a stray that belongs to another
+    ///      creator, if one exists. Neither can touch anything but money already stranded in this contract.
     function recoverDirectPayment(uint256 pollId) external returns (uint256 amount) {
         Poll storage poll = _poll(pollId);
         if (msg.sender != poll.creator) revert NotCreator(msg.sender);
         if (INTERFOLD.getE3Stage(poll.e3Id) != E3_STAGE_COMPLETE) revert PollNotComplete(pollId);
+        (address[] memory active,) = ICiphernodeRegistry(INTERFOLD.ciphernodeRegistry()).getActiveCommitteeNodes(poll.e3Id);
+        if (active.length != 0) revert CommitteeNotEmpty(pollId);
         uint256 paid = feePaid[pollId];
         uint256 done = returned[pollId];
         uint256 remaining = paid > done ? paid - done : 0;

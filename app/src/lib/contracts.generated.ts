@@ -445,6 +445,17 @@ export const crispSignalAztecAbi = [
   },
   {
     "type": "error",
+    "name": "CommitteeNotEmpty",
+    "inputs": [
+      {
+        "name": "pollId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FeeAboveMax",
     "inputs": [
       {

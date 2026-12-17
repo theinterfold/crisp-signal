@@ -151,7 +151,7 @@ describe('a mask on another voter\'s slot does not lock its owner out', () => {
 
   it('says to try later when neither the server nor this browser has the head', async () => {
     world.logs = [input(0, victim, undefined, maskBytes)]
-    await expect(vote(victim, 'vote')).rejects.toThrow(/Try again later/)
+    await expect(vote(victim, 'vote')).rejects.toThrow(/Try again in a moment/)
   })
 })
 
@@ -163,7 +163,7 @@ describe('a re-vote and a mask make the same requests', () => {
     world.staged.set(firstHash, first)
 
     // The owner re-votes with the head's bytes in this browser.
-    await ciphertexts.set(E3, first)
+    await ciphertexts.set(E3, victim, first)
     await expect(vote(victim, 'vote')).rejects.toThrow('STOP: head resolved')
     const revote = world.serverSaw
     world.serverSaw = []
@@ -177,11 +177,45 @@ describe('a re-vote and a mask make the same requests', () => {
     expect(world.serverSaw).toEqual(revote)
   })
 
-  it('uses this browser\'s own copy when the server does not serve the head', async () => {
+  it('makes the same requests when the hash route fails: the proven head is asked for whatever this browser holds', async () => {
+    const first = new Uint8Array([1, 2, 3])
+    const firstHash = keccak256(bytesToHex(first))
+    world.logs = [input(0, victim, undefined, first)]
+    // The route answers 404 (the server chooses what to fail).
+    const requests = () => world.serverSaw.filter((r) => !r.startsWith('('))
+
+    // The owner holds the bytes: they are used, but the proven head was asked for first all the same.
+    await ciphertexts.set(E3, victim, first)
+    await expect(vote(victim, 'vote')).rejects.toThrow('STOP: head resolved')
+    expect(world.extended).toEqual(first)
+    const owner = requests()
+    world.serverSaw = []
+
+    // Another voter holds nothing: nothing can be extended, after the very same two requests.
+    await ciphertexts.clear(E3)
+    asVoter(generatePrivateKey())
+    await expect(vote(victim, 'mask')).rejects.toThrow(/Try again in a moment/)
+
+    expect(owner).toEqual([`GET availability/objects/${firstHash}`, `state/previous-ciphertext ${victim.toLowerCase()}`])
+    expect(requests()).toEqual(owner)
+  })
+
+  it('uses whichever copy matches the hash: the proven head when this browser has none, this browser\'s when the server has none', async () => {
     world.logs = [input(0, victim, undefined, maskBytes)]
-    await ciphertexts.set(E3, maskBytes)
+    world.proven.set(victim.toLowerCase(), { ciphertext: maskBytes, index: 0 })
     await expect(vote(victim, 'vote')).rejects.toThrow('STOP: head resolved')
     expect(world.extended).toEqual(maskBytes)
-    expect(world.serverSaw[0]).toBe(`GET availability/objects/${maskHash}`)
+
+    world.proven.clear()
+    world.extended = undefined
+    await ciphertexts.set(E3, victim, maskBytes)
+    await expect(vote(victim, 'vote')).rejects.toThrow('STOP: head resolved')
+    expect(world.extended).toEqual(maskBytes)
+  })
+
+  it('does not use bytes this browser kept for another slot', async () => {
+    world.logs = [input(0, victim, undefined, maskBytes)]
+    await ciphertexts.set(E3, privateKeyToAddress(generatePrivateKey()), maskBytes)
+    await expect(vote(victim, 'vote')).rejects.toThrow(/Try again in a moment/)
   })
 })

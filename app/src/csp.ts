@@ -39,22 +39,62 @@ const FIXED_CONNECT = [
 
 const origin = (url: string) => new URL(url).origin
 
-export function contentSecurityPolicy(hosts: CspHosts): string {
-  // `data:` lets bb.js fetch the WebAssembly module it inlines as a data URL; a data URL reaches no host.
-  const connect = [...new Set(["'self'", 'data:', origin(hosts.crispServer), origin(hosts.aztecNode), ...(hosts.l1Rpc ? [origin(hosts.l1Rpc)] : []), origin(hosts.ipfsGateway), ...FIXED_CONNECT])]
+function policyOf(connect: readonly string[], extra: readonly string[] = []): string {
   return [
     "default-src 'self'",
     // No inline script and no eval; `wasm-unsafe-eval` only lets WebAssembly compile (bb.js, the Noir and FHE modules).
     "script-src 'self' 'wasm-unsafe-eval'",
     "worker-src 'self' blob:",
-    `connect-src ${connect.join(' ')}`,
+    `connect-src ${[...new Set(connect)].join(' ')}`,
     // React sets style attributes, which need 'unsafe-inline'; styles cannot run script.
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.walletconnect.com https://*.walletconnect.org",
     "font-src 'self' data:",
-    "frame-src https://verify.walletconnect.com https://verify.walletconnect.org",
+    'frame-src https://verify.walletconnect.com https://verify.walletconnect.org',
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
+    ...extra,
   ].join('; ')
+}
+
+/** The policy of one build, from the hosts it is configured with (injected as a `<meta>` tag, see `vite.config.ts`). */
+export function contentSecurityPolicy(hosts: CspHosts): string {
+  // `data:` lets bb.js fetch the WebAssembly module it inlines as a data URL; a data URL reaches no host.
+  return policyOf(["'self'", 'data:', origin(hosts.crispServer), origin(hosts.aztecNode), ...(hosts.l1Rpc ? [origin(hosts.l1Rpc)] : []), origin(hosts.ipfsGateway), ...FIXED_CONNECT])
+}
+
+/**
+ * Hosts the static header allows. A `<meta>` policy does not govern a worker's own script (a worker takes the policy of its response),
+ * so `vercel.json` sends a policy as a header too, for every page and script, and a header cannot depend on the build: this is a superset
+ * of what any default build connects to (the Interfold's own domain for the CRISP servers, dRPC for the Aztec nodes and Ethereum, the
+ * public Ethereum endpoint, the Pinata gateway). Both policies apply, so a page is bound by the narrower one. A build whose own hosts are
+ * not covered here fails (`uncoveredBy`), so a different node or gateway means editing the header in `vercel.json` too.
+ */
+export const HEADER_CONNECT_HOSTS = [
+  'https://*.theinterfold.com',
+  'https://*.drpc.org',
+  'https://ethereum-rpc.publicnode.com',
+  'https://gateway.pinata.cloud',
+]
+
+/** The full policy `vercel.json` sends as a header: the one above for the broadest hosts, and the directives only a header can carry. */
+export const headerPolicy = (): string => policyOf(["'self'", 'data:', ...HEADER_CONNECT_HOSTS, ...FIXED_CONNECT], ["frame-ancestors 'none'"])
+
+const connectSourcesOf = (policy: string): string[] => (policy.split('; ').find((d) => d.startsWith('connect-src '))?.split(' ').slice(1) ?? [])
+
+/** Whether `allowed` (a CSP host source, possibly `scheme://*.host`) covers `source`. */
+function covers(allowed: string, source: string): boolean {
+  if (allowed === source) return true
+  const wildcard = /^([a-z]+):\/\/\*\.(.+)$/.exec(allowed)
+  if (!wildcard) return false
+  const [, scheme, suffix] = wildcard
+  const target = /^([a-z]+):\/\/([^/:]+)(:\d+)?$/.exec(source)
+  return target !== null && target[1] === scheme && target[2].endsWith(`.${suffix}`)
+}
+
+/** The connection sources of `policy` that the connection sources of `header` do not allow. */
+export function uncoveredBy(header: string, policy: string): string[] {
+  const allowed = connectSourcesOf(header)
+  return connectSourcesOf(policy).filter((source) => !allowed.some((a) => covers(a, source)))
 }

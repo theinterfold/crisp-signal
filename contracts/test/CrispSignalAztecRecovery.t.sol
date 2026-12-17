@@ -43,11 +43,26 @@ contract RefundManager {
     }
 }
 
+/// @dev `getActiveCommitteeNodes` of the ciphernode registry: the committee members that are not expelled.
+contract Registry {
+    mapping(uint256 => uint256) public activeCount;
+
+    function setActive(uint256 e3Id, uint256 count) external {
+        activeCount[e3Id] = count;
+    }
+
+    function getActiveCommitteeNodes(uint256 e3Id) external view returns (address[] memory nodes, uint256[] memory scores) {
+        nodes = new address[](activeCount[e3Id]);
+        scores = new uint256[](activeCount[e3Id]);
+    }
+}
+
 /// @dev Mirrors the Interfold behaviours these tests need: `request` snapshots the refund manager per E3, `e3RefundManager()` is
 ///      the current one (replaceable by the owner), a failed E3's escrow goes to the manager snapshotted for it, and a round that
 ///      completes with no active committee node pays the requester directly (`InterfoldPricing.distributeRewards`).
 contract Interfold {
     Usd public immutable TOKEN;
+    Registry public immutable REGISTRY = new Registry();
     address public e3RefundManager;
     uint256 public nextE3Id = 1;
     uint256 public constant FEE = 100e18;
@@ -72,6 +87,10 @@ contract Interfold {
         return FEE;
     }
 
+    function ciphernodeRegistry() external view returns (address) {
+        return address(REGISTRY);
+    }
+
     function getE3Stage(uint256 e3Id) external view returns (uint8) {
         return stageOf[e3Id];
     }
@@ -82,6 +101,7 @@ contract Interfold {
         refundManagerOf[e3Id] = e3RefundManager;
         requesterOf[e3Id] = msg.sender;
         stageOf[e3Id] = 1;
+        REGISTRY.setActive(e3Id, 19);
         e3.requester = msg.sender;
     }
 
@@ -97,6 +117,7 @@ contract Interfold {
 
     function completeWithNoActiveNode(uint256 e3Id) external {
         stageOf[e3Id] = 5;
+        REGISTRY.setActive(e3Id, 0);
         TOKEN.transfer(requesterOf[e3Id], FEE);
     }
 
@@ -193,15 +214,28 @@ contract CrispSignalAztecRecoveryTest is Test {
         assertEq(otherPoll, 1);
     }
 
+    /// A poll whose committee was paid (any active node at settlement) never paid the requester: nothing is recoverable for it.
+    function test_recoverDirectPayment_refusesAPollWhoseCommitteeWasPaid() public {
+        (uint256 pollId, uint256 e3Id) = _create(creator);
+        (, uint256 strayE3) = _create(other);
+        interfold.completeWithNoActiveNode(strayE3);
+        interfold.completeNormally(e3Id);
+        assertEq(token.balanceOf(address(board)), 100e18, "another creator's stray sits in the board");
+
+        vm.prank(creator);
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalAztec.CommitteeNotEmpty.selector, pollId));
+        board.recoverDirectPayment(pollId);
+    }
+
     /// The recovery is bounded by the poll's own fee, whatever else sits in the board.
     function test_recoverDirectPayment_isBoundedByThePollsFee() public {
         (uint256 pollId, uint256 e3Id) = _create(creator);
+        interfold.completeWithNoActiveNode(e3Id);
         token.mint(address(board), 500e18);
-        interfold.completeNormally(e3Id);
 
         vm.prank(creator);
         assertEq(board.recoverDirectPayment(pollId), 100e18, "at most the fee the creator paid");
-        assertEq(token.balanceOf(address(board)), 400e18, "the rest stays");
+        assertEq(token.balanceOf(address(board)), 500e18, "the rest stays");
         vm.prank(creator);
         vm.expectRevert(abi.encodeWithSelector(CrispSignalAztec.NothingToRecover.selector, pollId));
         board.recoverDirectPayment(pollId);
@@ -213,18 +247,20 @@ contract CrispSignalAztecRecoveryTest is Test {
         interfold.processE3Failure(e3Id);
         vm.prank(creator);
         assertEq(board.claimRefund(pollId), 100e18);
-        // A failed poll cannot be recovered from, and even if its stage were complete nothing of its fee is left to return.
         assertEq(board.returned(pollId), board.feePaid(pollId));
+        // A failed poll is not complete, so nothing can be recovered for it.
+        vm.prank(creator);
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalAztec.PollNotComplete.selector, pollId));
+        board.recoverDirectPayment(pollId);
     }
 
     function test_recoverDirectPayment_neverExceedsTheBoardsBalance() public {
         (uint256 pollId, uint256 e3Id) = _create(creator);
-        interfold.completeNormally(e3Id);
-        vm.prank(creator);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalAztec.NothingToRecover.selector, pollId));
-        board.recoverDirectPayment(pollId);
+        interfold.completeWithNoActiveNode(e3Id);
+        // Whatever the board holds is all it can return: 30 of the 100.
+        vm.prank(address(board));
+        token.transfer(address(0xdead), 70e18);
 
-        token.mint(address(board), 30e18);
         vm.prank(creator);
         assertEq(board.recoverDirectPayment(pollId), 30e18);
         assertEq(board.returned(pollId), 30e18);
