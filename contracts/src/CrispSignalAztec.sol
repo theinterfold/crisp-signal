@@ -223,6 +223,9 @@ contract CrispSignalAztec {
                 return false;
             }
         }
+        // The 8th character holds the last 2 bits of the multihash length byte (0x20, so zeros) and the first 3 bits of the digest: 'a'..'h'.
+        // Any other value there is another length (a different hash), not a sha2-256 CID.
+        if (cid[7] < 0x61 || cid[7] > 0x68) return false;
         // 36 bytes are 288 bits, 57.6 base32 characters: the last of the 58 carries 3 bits and 2 spare ones, which must be zero (the encoding
         // the app accepts is the canonical one, `lib/cid.ts`).
         uint8 last = uint8(cid[58]);

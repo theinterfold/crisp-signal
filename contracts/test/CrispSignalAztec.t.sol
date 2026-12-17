@@ -233,13 +233,15 @@ contract CrispSignalAztecTest is Test {
     /// The web app verifies a poll's details against its CID and only knows CIDv1 raw sha2-256: any other form is refused at creation,
     /// so no poll exists that the app could not be voted on.
     function test_createPoll_acceptsOnlyACidTheAppCanVerify() public {
-        string[6] memory refused = [
+        string[8] memory refused = [
             "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG", // CIDv0
             "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", // CIDv1 dag-pb
             "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m", // one character short
             "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m5", // non-canonical last character
             "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2M4", // upper case
-            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m1" // '1' is not base32
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m1", // '1' is not base32
+            "bafkreizszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4", // 8th character 'z': a multihash length other than 0x20
+            "bafkreiiszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4" // 8th character 'i': just past the valid range
         ];
         vm.startPrank(creator);
         token.approve(address(board), type(uint256).max);
@@ -248,6 +250,24 @@ contract CrispSignalAztecTest is Test {
             r.metadataCid = refused[i];
             vm.expectRevert(CrispSignalAztec.InvalidMetadataCid.selector);
             board.createPoll(r);
+        }
+        vm.stopPrank();
+    }
+
+    /// A real Pinata CID (the Sepolia board's poll #1) and the edges of the valid 8th character are accepted.
+    function test_createPoll_acceptsRealPinataCids() public {
+        string[3] memory accepted = [
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4", // pinned through Pinata, sha256 of its document checked
+            "bafkreiaszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4", // 8th character 'a'
+            "bafkreihszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4" // 8th character 'h'
+        ];
+        vm.startPrank(creator);
+        token.approve(address(board), type(uint256).max);
+        for (uint256 i = 0; i < accepted.length; i++) {
+            CrispSignalAztec.PollRequest memory r = _request(type(uint256).max);
+            r.metadataCid = accepted[i];
+            board.createPoll(r);
+            assertEq(board.getPoll(i).metadataCid, accepted[i]);
         }
         vm.stopPrank();
     }
