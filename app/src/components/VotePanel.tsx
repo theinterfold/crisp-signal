@@ -110,21 +110,9 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
-/** Why a ballot cannot be made in this browser, with the way out as a link when there is one. */
+/** Why a ballot cannot be made in this browser. */
 function BlockerNotice({ blocker }: { blocker: BallotBlocker }) {
-  return (
-    <Notice tone="warning">
-      {blocker.message}
-      {blocker.href && (
-        <>
-          {' '}
-          <a href={blocker.href} target="_blank" rel="noreferrer">
-            Get the CRISP mobile app
-          </a>
-        </>
-      )}
-    </Notice>
-  )
+  return <Notice tone="warning">{blocker.message}</Notice>
 }
 
 export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: Phase; options: string[]; title: string }) {

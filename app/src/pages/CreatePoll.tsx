@@ -13,6 +13,7 @@ import {
   FAUCET_ADDRESS,
   FEE_TOKEN,
   INTERFOLD_ADDRESS,
+  IS_MAINNET,
   PARAM_SET,
 } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
@@ -27,6 +28,7 @@ import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
 
 const MINUTE = 60
+const HOUR = 3600
 const DAY = 86400
 /** Voting shorter than this leaves no time to prove and submit a ballot. */
 const MIN_DURATION = 5 * MINUTE
@@ -34,6 +36,11 @@ const MIN_DURATION = 5 * MINUTE
 const RESULT_DELAY = '1–3 hours'
 /** Time between filling in the form and the transaction landing, kept free under the network's cap. */
 const SUBMIT_SLACK = 10 * MINUTE
+/**
+ * The form's first "Voting opens in". Mainnet's committee needs up to 25,800 s (7.2 h) to publish the key (3600 s randomness + 600 s
+ * sortition + 21,600 s DKG) and the program refuses an earlier start; the Sepolia committee needs under an hour.
+ */
+const DEFAULT_START_DELAY = IS_MAINNET ? 8 * HOUR : 60 * MINUTE
 /** `CRISPRemoteProgram` caps the age rule here. */
 const MAX_AGE = 99
 /** Mock ZKPassport documents carry this nationality. */
@@ -150,7 +157,7 @@ export function CreatePollPage() {
   const [organisation, setOrganisation] = useState('')
   const [description, setDescription] = useState('')
   const [options, setOptions] = useState(['Yes', 'No'])
-  const [startDelay, setStartDelay] = useState(60 * MINUTE)
+  const [startDelay, setStartDelay] = useState(DEFAULT_START_DELAY)
   const [duration, setDuration] = useState(DAY)
   const [committeeSize, setCommitteeSize] = useState(COMMITTEES[0].value)
 
@@ -210,15 +217,17 @@ export function CreatePollPage() {
   // The program refuses a window that opens before the worst-case key setup has run out; the transaction lands a little after this page.
   const earliestStart = setup && setup.minVotingDuration > 0 ? setup.keyReservation + SUBMIT_SLACK : 0
   const latestClose = setup ? setup.maxSpan - SUBMIT_SLACK : undefined
-  const timingProblem =
+  const startProblem =
     startDelay < earliestStart
-      ? `Voting must open at least ${formatDuration(earliestStart)} from now: the committee needs up to ${formatDuration(setup!.keyReservation)} to generate the poll's key.`
-      : duration < minDuration
-        ? `Voting must last at least ${formatDuration(minDuration)}.`
-        : latestClose !== undefined && startDelay + duration > latestClose
-          ? `The network caps a round: voting must close within ${formatDuration(latestClose)} of creating the poll.`
-          : undefined
-  if (timingProblem) problems.push(timingProblem)
+      ? `This start is too early: voting must open at least ${formatDuration(earliestStart)} from now, because the committee needs up to ${formatDuration(setup!.keyReservation)} to generate the poll's key.`
+      : undefined
+  const durationProblem =
+    duration < minDuration
+      ? `Voting must last at least ${formatDuration(minDuration)}.`
+      : latestClose !== undefined && startDelay + duration > latestClose
+        ? `The network caps a round: voting must close within ${formatDuration(latestClose)} of creating the poll.`
+        : undefined
+  for (const problem of [startProblem, durationProblem]) if (problem) problems.push(problem)
 
   const insufficient = fee.data !== undefined && balance !== undefined && balance < fee.data
 
@@ -453,17 +462,18 @@ export function CreatePollPage() {
             <div className="field">
               <label htmlFor="start-days">Voting opens in</label>
               <DurationInput id="start" value={startDelay} onChange={setStartDelay} />
-              <span className="hint">
-                {setup && startDelay < setup.keyReservation
-                  ? `Opens ${when(startDelay)}. The committee key can take up to ${formatDuration(setup.keyReservation)} (usually about 20 minutes); ballots are accepted once it is published.`
-                  : `Opens ${when(startDelay)}. The committee generates the poll key before then.`}
+              <span className={startProblem ? 'hint error' : 'hint'}>
+                {startProblem ??
+                  (setup && startDelay < setup.keyReservation
+                    ? `Opens ${when(startDelay)}. The committee key can take up to ${formatDuration(setup.keyReservation)}; ballots are accepted once it is published.`
+                    : `Opens ${when(startDelay)}. The committee generates the poll key before then.`)}
               </span>
             </div>
             <div className="field">
               <label htmlFor="duration-days">Voting lasts</label>
               <DurationInput id="duration" value={duration} onChange={setDuration} />
-              <span className={timingProblem ? 'hint error' : 'hint'}>
-                {timingProblem ??
+              <span className={durationProblem ? 'hint error' : 'hint'}>
+                {durationProblem ??
                   `Closes ${when(startDelay + duration)}.${latestClose !== undefined ? ` At most ${formatDuration(Math.max(0, latestClose - startDelay))} with this start.` : ''}`}
               </span>
             </div>

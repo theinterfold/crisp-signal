@@ -15,14 +15,19 @@ build, or drop it once `@zkpassport/aztec` ships it.
 
 The app refuses any contract class but this artifact's, so every new `CrispAztec` deploy needs this file replaced in the same
 rollout: copy the build's `target/crisp_aztec-CrispAztec.json` re-serialised without whitespace (`jq -c .`), update the class and
-commit below, and check `getContractClassFromArtifact(artifact)` equals the instance's `currentContractClassId`. Then register and
+commit below, and check `getContractClassFromArtifact(artifact)` equals the instance's `currentContractClassId`. The build embeds the
+paths of the machine it was compiled on in `file_map[*].path`; replace them before committing (they are not part of the class):
+`perl -pi -e 's#"path":"/[^"]*?/(extensions/)#"path":"$1#g; s#"path":"/[^"]*?/(nargo/)#"path":"$1#g' CrispAztec.json` (portable: no `sed -i`
+flavour), then `grep -cE '"path":"(/|[A-Za-z]:)' CrispAztec.json` must print 0 (no absolute path of any user or OS is left; extend the
+substitution if it does not) and the class id must not change. Then register and
 vote once through the site before announcing.
 
 ## CrispAztec.json
 
 The compiled `CrispAztec` of theinterfold/CRISP `main` at commit `12f0f22` (with the audit fixes of PRs #33 and #34),
 `extensions/aztec/contracts/target/crisp_aztec-CrispAztec.json`, JSON re-serialised without whitespace. Class
-`0x167b53970c14303deabbbc1ebaee6bf271ba44d1aa967574a9953f314a3a7d3d`: the class of the testnet `CrispAztec`
+`0x167b53970c14303deabbbc1ebaee6bf271ba44d1aa967574a9953f314a3a7d3d` (recomputed with `getContractClassFromArtifact` after the local
+paths were stripped from `file_map`: unchanged): the class of the testnet `CrispAztec`
 `0x2ce63b84…ba05b` behind the Sepolia board `0x1564dA6aF49A18F0a8E394150d3f4f370F82b084`. Against the previous build (class
 `0x23e2…d6ed`) the app-facing functions (`register*`, `cast`) are unchanged; `get_round` returns `census_limit` instead of
 `input_limit` and `get_config` adds `allow_mock_documents`. A contract of another class is refused with a message naming both.

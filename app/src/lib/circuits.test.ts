@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ballotBlocker, currentDevice, MOBILE_APP_URL, presetOf } from './circuits'
+import { ballotBlocker, currentDevice, presetOf } from './circuits'
 
 const sdk = vi.hoisted(() => {
   const state = { preset: null as string | null, loads: [] as string[], destroyed: 0 }
@@ -66,15 +66,17 @@ describe('the circuits of a parameter set', () => {
     expect(ballotBlocker(3, desktop, TESTNET)?.message).toMatch(/parameter set 3.*runs set 4/)
   })
 
-  it('keeps secure-8192 off phones and off browsers that report too little memory, pointing to the mobile app', () => {
+  it('keeps secure-8192 off phones and off browsers that report too little memory, telling them to use a desktop browser', () => {
     expect(ballotBlocker(3, desktop, MAINNET)).toBeUndefined()
     expect(ballotBlocker(3, { ...desktop, memoryGb: 8 }, MAINNET)).toBeUndefined()
     const phone = ballotBlocker(3, { mobile: true }, MAINNET)
-    expect(phone?.message).toMatch(/mobile app/)
-    expect(phone?.href).toBe(MOBILE_APP_URL)
+    expect(phone?.message).toMatch(/needs a desktop browser.*phone's or tablet's browser/)
     const small = ballotBlocker(3, { ...desktop, memoryGb: 4 }, MAINNET)
-    expect(small?.message).toMatch(/reports 4 GB.*needs 8 or more/)
-    expect(small?.href).toBe(MOBILE_APP_URL)
+    expect(small?.message).toMatch(/needs a desktop browser.*reports 4 GB.*needs 8 or more/)
+    for (const blocker of [phone, small]) {
+      expect(blocker).not.toHaveProperty('href')
+      expect(blocker?.message).not.toMatch(/app\b/i)
+    }
   })
 })
 
@@ -147,5 +149,18 @@ describe('currentDevice', () => {
     expect(as({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', userAgentData: { mobile: true } })).toBe(true)
     expect(as({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 5 })).toBe(true)
     expect(as({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', maxTouchPoints: 5 })).toBe(true)
+  })
+
+  it('catches a phone that asked for the desktop site by its finger-only input', () => {
+    const desktopSite = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130', maxTouchPoints: 5, userAgentData: { mobile: false } }
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    expect(as(desktopSite)).toBe(true)
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    expect(as(desktopSite)).toBe(false)
+  })
+
+  it('does not take a Windows machine with a coarse primary pointer for a phone', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    expect(as({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130', maxTouchPoints: 10, userAgentData: { mobile: false } })).toBe(false)
   })
 })

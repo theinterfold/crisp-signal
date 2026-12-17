@@ -28,6 +28,17 @@ export const MAINNET_REQUIRED_ENV: readonly { name: string; kind: Kind; what: st
   { name: 'VITE_MAINNET_ZKPASSPORT_DOMAIN', kind: 'domain', what: 'the domain the mainnet CrispAztec contract on Aztec was deployed with (ZKPassport proofs are bound to it)' },
 ]
 
+/**
+ * Optional on mainnet, but a value that is set must be an https URL: a typo (a missing scheme, `http:`) would otherwise reach the page as
+ * a mixed-content or unreachable node, gateway or explorer.
+ */
+export const MAINNET_OPTIONAL_URLS: readonly { name: string; what: string }[] = [
+  { name: 'VITE_MAINNET_AZTEC_NODE_URL', what: 'the Aztec mainnet node (default https://aztec-mainnet.drpc.org)' },
+  { name: 'VITE_MAINNET_AZTEC_EXPLORER_URL', what: 'the Aztec block explorer (default https://aztecscan.xyz)' },
+  { name: 'VITE_IPFS_GATEWAY', what: 'the IPFS gateway poll metadata is read from' },
+  { name: 'VITE_MAINNET_L1_RPC_URL', what: 'a development-only replacement for the CRISP server\'s /chain/rpc; a production build leaves it unset' },
+]
+
 /** A 32-byte Aztec address (`0x` + 64 hex digits), not zero. */
 export const isAztecAddress = (value: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(value) && !/^0x0{64}$/.test(value)
 
@@ -46,6 +57,10 @@ export function mainnetEnvProblems(env: Record<string, string | undefined>): str
     const value = env[name]
     if (!value) problems.push(`${name} is not set: it is ${what}.`)
     else if (!valid(kind, value)) problems.push(`${name} is not a valid ${kind}: "${value}" (${what}).`)
+  }
+  for (const { name, what } of MAINNET_OPTIONAL_URLS) {
+    const value = env[name]
+    if (value && !valid('url', value)) problems.push(`${name} is not a valid https URL: "${value}" (${what}).`)
   }
   return problems
 }

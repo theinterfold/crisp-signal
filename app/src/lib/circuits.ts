@@ -8,7 +8,7 @@ import { loadCrispSdk } from './aztec'
  *
  *   paramSet 4  insecure-64   Sepolia's ciphernodes. Proves in about 12 s in a browser.
  *   paramSet 3  secure-8192   production. Proves in about 25 to 40 s on a desktop browser and needs 6 to 8 GB of memory (`bench/`), more
- *                             than a phone's browser has: those polls are voted in the CRISP mobile app, which proves natively.
+ *                             than a phone's or tablet's browser has: those polls are voted on a computer, in a desktop browser.
  */
 const CIRCUITS: Readonly<Record<number, { preset: CircuitPreset; load: () => Promise<{ loadCircuits: () => Promise<CircuitBundle> }> }>> = {
   4: { preset: 'insecure-64', load: () => import('@crisp-e3/sdk/insecure-64') },
@@ -16,14 +16,12 @@ const CIRCUITS: Readonly<Record<number, { preset: CircuitPreset; load: () => Pro
 }
 let loading: { preset: CircuitPreset; done: Promise<void> } | undefined
 
-export const MOBILE_APP_URL = 'https://github.com/theinterfold/crisp-mobile/releases'
-
 /** The preset a poll of this parameter set is proved with, or undefined when this app has no circuits for it. */
 export const presetOf = (paramSet: number): CircuitPreset | undefined => CIRCUITS[paramSet]?.preset
 
 /** The part of the browser the large preset's fit depends on. */
 export type Device = {
-  /** A phone or tablet browser: its tab is stopped long before the secure-8192 prover's several GB. */
+  /** A phone or tablet browser (including one asking for the desktop site): its tab is stopped long before the secure-8192 prover's several GB. */
   mobile: boolean
   /** `navigator.deviceMemory` in GB (Chromium only, 8 means "8 or more"); undefined when the browser does not say. */
   memoryGb?: number
@@ -36,15 +34,19 @@ export function currentDevice(): Device {
   const nav = navigator as Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } }
   // iPadOS reports a Mac user agent; a Mac has no touch screen.
   const touchMac = /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1
+  // A browser told to "request the desktop site" drops the phone's user agent but keeps its primary input: a finger, not a mouse or trackpad.
+  // Windows touch laptops and tablets can report a coarse primary pointer and have the memory: the signal is not used there. A phone
+  // asking for the desktop site presents `X11; Linux` (Android) or `Macintosh` with touch (iOS), never `Windows NT`.
+  const touchOnly = !/Windows NT/.test(nav.userAgent) && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   return {
     // Any one signal is enough: Chromium on an Android tablet reports `userAgentData.mobile === false` with an `Android` user agent.
-    mobile: nav.userAgentData?.mobile === true || /iPhone|iPad|iPod|Android/.test(nav.userAgent) || touchMac,
+    mobile: nav.userAgentData?.mobile === true || /iPhone|iPad|iPod|Android/.test(nav.userAgent) || touchMac || touchOnly,
     memoryGb: nav.deviceMemory,
   }
 }
 
-/** A reason a ballot cannot be made here, in words for the voter, and where to go instead (a link, when there is one). */
-export type BallotBlocker = { message: string; href?: string }
+/** A reason a ballot cannot be made here, in words for the voter. */
+export type BallotBlocker = { message: string }
 
 /**
  * Why a ballot of this parameter set cannot be made in this browser, or undefined when it can. Checked before anything is registered or
@@ -60,15 +62,12 @@ export function ballotBlocker(paramSet: number, device: Device = currentDevice()
     return { message: `This poll uses parameter set ${paramSet}, but this site's network runs set ${networkParamSet}, so it does not take ballots for it.` }
   }
   if (preset !== 'secure-8192') return undefined
-  const need = `This poll uses the production parameter set, whose ballots need 6 to 8 GB of memory to prove`
+  const need = `Voting on this poll needs a desktop browser: its ballots need 6 to 8 GB of memory to prove`
   if (device.mobile) {
-    return { message: `${need}: more than a phone's browser has. Vote in the CRISP mobile app, or open this page on a computer.`, href: MOBILE_APP_URL }
+    return { message: `${need}, more than a phone's or tablet's browser has. Open this page in a desktop browser, such as Chrome or Safari on a computer.` }
   }
   if (device.memoryGb !== undefined && device.memoryGb < SECURE_MIN_MEMORY_GB) {
-    return {
-      message: `${need}; this browser reports ${device.memoryGb} GB (it needs 8 or more). Open this page on a computer with more memory, or vote in the CRISP mobile app.`,
-      href: MOBILE_APP_URL,
-    }
+    return { message: `${need}, and this browser reports ${device.memoryGb} GB (it needs 8 or more). Open this page in a desktop browser on a computer with more memory.` }
   }
   return undefined
 }

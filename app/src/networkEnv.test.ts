@@ -57,6 +57,17 @@ describe('mainnetEnvProblems', () => {
   })
 })
 
+describe('mainnet optional URLs', () => {
+  it('accepts them unset or https and refuses anything else, so a typo fails the build', () => {
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_AZTEC_NODE_URL: 'https://aztec-mainnet.drpc.org', VITE_IPFS_GATEWAY: 'https://gateway.pinata.cloud/ipfs/' })).toEqual([])
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_AZTEC_NODE_URL: 'aztec-mainnet.drpc.org' }).join()).toMatch(/VITE_MAINNET_AZTEC_NODE_URL is not a valid https URL/)
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_AZTEC_EXPLORER_URL: 'http://aztecscan.xyz' }).join()).toMatch(/VITE_MAINNET_AZTEC_EXPLORER_URL/)
+    expect(mainnetEnvProblems({ ...complete, VITE_IPFS_GATEWAY: 'ipfs://x' }).join()).toMatch(/VITE_IPFS_GATEWAY/)
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'https://rpc.example.org' })).toEqual([])
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'http://127.0.0.1:8545' }).join()).toMatch(/VITE_MAINNET_L1_RPC_URL is not a valid https URL/)
+  })
+})
+
 describe('testnetEnvProblems', () => {
   it('accepts an unset or valid FPC and flags a malformed one', () => {
     expect(testnetEnvProblems({})).toEqual([])
