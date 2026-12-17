@@ -41,16 +41,6 @@ contract MockInterfold {
         refund = value;
     }
 
-    uint8 public stage;
-
-    function setStage(uint8 value) external {
-        stage = value;
-    }
-
-    function getE3Stage(uint256) external view returns (uint8) {
-        return stage;
-    }
-
     function feeToken() external view returns (IERC20) {
         return TOKEN;
     }

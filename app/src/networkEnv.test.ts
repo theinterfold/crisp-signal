@@ -68,6 +68,10 @@ describe('mainnetEnvProblems', () => {
   it('requires an https Ethereum endpoint that is not the CRISP server\'s host', () => {
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'http://127.0.0.1:8545' }).join()).toMatch(/VITE_MAINNET_L1_RPC_URL is not a valid url/)
     expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'https://crisp.example.org/aztec/chain/rpc' }).join()).toMatch(/must not be one the server operator controls/)
+    // The same host on another port is still the server operator's.
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'https://crisp.example.org:8443/rpc' }).join()).toMatch(/must not be one the server operator controls/)
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_CRISP_SERVER_URL: 'https://CRISP.example.org:9000/aztec', VITE_MAINNET_L1_RPC_URL: 'https://crisp.example.org/rpc' }).join()).toMatch(/must not be one the server operator controls/)
+    expect(mainnetEnvProblems({ ...complete, VITE_MAINNET_L1_RPC_URL: 'https://rpc.crisp.example.org' })).toEqual([])
   })
 })
 

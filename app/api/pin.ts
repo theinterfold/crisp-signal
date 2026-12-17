@@ -2,9 +2,7 @@
 // It pins only documents that parse as CRISP Signal polls within the form's limits.
 // Vercel runs this as plain Node ESM, which needs the file extension; TypeScript and Vite map it to .ts.
 import { parseMetadata } from '../src/lib/metadata.js'
-import { callerIp, fromOwnSite, PinLimiter } from './_guard.js'
-
-const MAX_BODY_BYTES = 16 * 1024
+import { callerIp, fromOwnSite, MAX_BODY_BYTES, PinLimiter, readBoundedText } from './_guard.js'
 
 const json = (status: number, body: Record<string, string>, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
@@ -22,8 +20,8 @@ export async function POST(request: Request): Promise<Response> {
   const wait = limiter.take(callerIp(request.headers))
   if (wait > 0) return json(429, { error: 'Too many polls were published from here; try again later.' }, { 'Retry-After': String(wait) })
 
-  const raw = await request.text()
-  if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return json(413, { error: 'Poll metadata is too large.' })
+  const raw = await readBoundedText(request)
+  if (raw === undefined) return json(413, { error: 'Poll metadata is too large.' })
 
   let metadata
   try {

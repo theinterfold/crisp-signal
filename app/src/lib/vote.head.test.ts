@@ -90,7 +90,7 @@ vi.mock('./aztec', async () => {
   }
 })
 
-const { submitBallot } = await import('./vote')
+const { staleCiphertexts, submitBallot } = await import('./vote')
 const { ciphertexts } = await import('./ciphertexts')
 
 const victimKey = generatePrivateKey()
@@ -217,5 +217,25 @@ describe('a re-vote and a mask make the same requests', () => {
     world.logs = [input(0, victim, undefined, maskBytes)]
     await ciphertexts.set(E3, privateKeyToAddress(generatePrivateKey()), maskBytes)
     await expect(vote(victim, 'vote')).rejects.toThrow(/Try again in a moment/)
+  })
+})
+
+describe('what a finished cast may drop from the kept ciphertexts', () => {
+  const [a, b, c] = ['0xaa', '0xbb', '0xcc'].map((h) => h.padEnd(66, '0') as Hex)
+
+  it('drops the parent it extended once it is the head, and the attempts that lost the race', () => {
+    expect(staleCiphertexts({ attempted: new Set([a, b]), sent: b, parent: c, head: 'head' }).sort()).toEqual([a, c].sort())
+  })
+
+  it('drops only itself when superseded, never a newer head (the other tab\'s ciphertext is not named)', () => {
+    expect(staleCiphertexts({ attempted: new Set([a]), sent: a, parent: c, head: 'superseded' })).toEqual([a])
+  })
+
+  it('drops nothing about the parent while the input is not yet seen', () => {
+    expect(staleCiphertexts({ attempted: new Set([a]), sent: a, parent: c, head: 'unseen' })).toEqual([])
+  })
+
+  it('has no parent to drop for the first input of a slot', () => {
+    expect(staleCiphertexts({ attempted: new Set([a]), sent: a, parent: undefined, head: 'head' })).toEqual([])
   })
 })

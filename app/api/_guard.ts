@@ -1,5 +1,36 @@
 // Checks `/api/pin` makes before it spends the deployment's Pinata key. Files starting with `_` are not Vercel functions.
 
+/** The most a poll document can be as a request body (`LIMITS` in `src/lib/metadata.ts`, with room for escapes). */
+export const MAX_BODY_BYTES = 16 * 1024
+
+/**
+ * The request body as text, read at most `limit` bytes the reader stops and cancels the body the moment it passes
+ * the limit, so an oversized (or `Content-Length`-less) body is never held whole. `undefined` means it was too large.
+ */
+export async function readBoundedText(request: Request, limit = MAX_BODY_BYTES): Promise<string | undefined> {
+  const reader = request.body?.getReader()
+  if (!reader) return ''
+  const chunks: Uint8Array[] = []
+  let length = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    length += value.length
+    if (length > limit) {
+      await reader.cancel().catch(() => {})
+      return undefined
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(length)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.length
+  }
+  return new TextDecoder().decode(bytes)
+}
+
 /** Pins one IP may make per window, on one function instance. */
 export const MAX_PINS_PER_IP = 10
 /** Pins all callers may make per window, on one function instance. */

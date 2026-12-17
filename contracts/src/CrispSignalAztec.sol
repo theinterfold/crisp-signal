@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ICiphernodeRegistry, IE3RefundManager, IInterfold} from "./interfaces/IInterfold.sol";
+import {IE3RefundManager, IInterfold} from "./interfaces/IInterfold.sol";
 
 /// @notice The part of `CRISPAztecProgram` the board reads.
 interface ICrispAztecProgram {
@@ -26,9 +26,6 @@ contract CrispSignalAztec {
 
     /// @dev One credit per registered document: one vote each.
     uint256 internal constant CREDITS = 1;
-
-    /// @dev `IInterfold.E3Stage.Complete`.
-    uint8 internal constant E3_STAGE_COMPLETE = 5;
 
     struct Poll {
         uint256 e3Id;
@@ -74,19 +71,10 @@ contract CrispSignalAztec {
 
     Poll[] internal _polls;
 
-    /// @notice The Interfold refund manager of a poll's E3 as it was when the poll was created. Interfold sends a failed E3's escrow to
-    ///         the manager snapshotted for it, and the owner may later replace the global one, so a refund is claimed from this one.
-    mapping(uint256 pollId => address) public refundManagerOf;
-    /// @notice What the creator paid for a poll (the Interfold quote), the bound of everything the board returns for it.
-    mapping(uint256 pollId => uint256) public feePaid;
-    /// @notice What the board has already returned to a poll's creator (refunds and direct payments together).
-    mapping(uint256 pollId => uint256) public returned;
-
     event PollCreated(
         uint256 indexed pollId, uint256 indexed e3Id, address indexed creator, string metadataCid
     );
     event RefundForwarded(uint256 indexed pollId, address indexed creator, uint256 amount);
-    event DirectPaymentRecovered(uint256 indexed pollId, address indexed creator, uint256 amount);
 
     error InvalidConfiguration();
     error MissingMetadata();
@@ -95,9 +83,6 @@ contract CrispSignalAztec {
     error FeeAboveMax(uint256 fee, uint256 maxFee);
     error UnknownPoll(uint256 pollId);
     error NotCreator(address caller);
-    error PollNotComplete(uint256 pollId);
-    error CommitteeNotEmpty(uint256 pollId);
-    error NothingToRecover(uint256 pollId);
 
     constructor(IInterfold interfold, address crispProgram, bool allowMockDocuments) {
         if (
@@ -151,53 +136,18 @@ contract CrispSignalAztec {
 
         pollId = _polls.length;
         _polls.push(Poll(e3Id, msg.sender, feeToken, uint64(block.timestamp), r.metadataCid));
-        // The manager Interfold snapshotted for this E3 in `request` (the same transaction).
-        refundManagerOf[pollId] = INTERFOLD.e3RefundManager();
-        feePaid[pollId] = fee;
         emit PollCreated(pollId, e3Id, msg.sender, r.metadataCid);
     }
 
-    /// @notice Claims the requester refund of a failed poll and forwards it to the poll's creator. The refund is claimed from the
-    ///         manager that held the poll's E3 when it was created, even if Interfold has since replaced its refund manager.
+    /// @notice Claims the requester refund of a failed poll and forwards it to the poll's creator.
     function claimRefund(uint256 pollId) external returns (uint256 amount) {
         Poll storage poll = _poll(pollId);
         if (msg.sender != poll.creator) revert NotCreator(msg.sender);
         uint256 before = poll.feeToken.balanceOf(address(this));
-        IE3RefundManager(refundManagerOf[pollId]).claimRequesterRefund(poll.e3Id);
+        IE3RefundManager(INTERFOLD.e3RefundManager()).claimRequesterRefund(poll.e3Id);
         amount = poll.feeToken.balanceOf(address(this)) - before;
-        returned[pollId] += amount;
         poll.feeToken.safeTransfer(poll.creator, amount);
         emit RefundForwarded(pollId, poll.creator, amount);
-    }
-
-    /// @notice Recovers money Interfold paid straight to this contract as the requester of a completed poll. Interfold does so only when
-    ///         a round completes with no active committee node left (`InterfoldPricing.distributeRewards`, `activeLength == 0`); it gives the
-    ///         board no callback, so the money would stay here for ever.
-    /// @dev What the board can check, and what it cannot:
-    ///      - It can check the case itself: the poll's E3 is `Complete` and the ciphernode registry shows no active committee node for it.
-    ///        A round with any active node at settlement pays the nodes, never the requester, so a poll with active nodes is refused.
-    ///      - It cannot see how much Interfold sent (`e3Payments` is zeroed when it settles), nor whose tokens a balance is. The recovery is
-    ///        therefore bounded: only the poll's creator, at most what they paid for the poll minus what the board already returned for it
-    ///        (`feePaid - returned`), and never more than the board holds.
-    ///      Residual risk, accepted: (1) if two polls qualify, their creators share the board's balance first come, first served, each up
-    ///      to their own fee; (2) the registry's active list is read now, so a node expelled from a committee after a normal settlement
-    ///      would make a normally paid poll qualify, and its creator could then take up to their fee from a stray that belongs to another
-    ///      creator, if one exists. Neither can touch anything but money already stranded in this contract.
-    function recoverDirectPayment(uint256 pollId) external returns (uint256 amount) {
-        Poll storage poll = _poll(pollId);
-        if (msg.sender != poll.creator) revert NotCreator(msg.sender);
-        if (INTERFOLD.getE3Stage(poll.e3Id) != E3_STAGE_COMPLETE) revert PollNotComplete(pollId);
-        (address[] memory active,) = ICiphernodeRegistry(INTERFOLD.ciphernodeRegistry()).getActiveCommitteeNodes(poll.e3Id);
-        if (active.length != 0) revert CommitteeNotEmpty(pollId);
-        uint256 paid = feePaid[pollId];
-        uint256 done = returned[pollId];
-        uint256 remaining = paid > done ? paid - done : 0;
-        uint256 held = poll.feeToken.balanceOf(address(this));
-        amount = remaining < held ? remaining : held;
-        if (amount == 0) revert NothingToRecover(pollId);
-        returned[pollId] = done + amount;
-        poll.feeToken.safeTransfer(poll.creator, amount);
-        emit DirectPaymentRecovered(pollId, poll.creator, amount);
     }
 
     function pollCount() external view returns (uint256) {

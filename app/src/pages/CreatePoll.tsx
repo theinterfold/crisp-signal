@@ -15,19 +15,17 @@ import {
   INTERFOLD_ADDRESS,
   IS_MAINNET,
   PARAM_SET,
-  PINNED_DEPLOYMENT,
 } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
 import { errorMessage, formatDuration, OPTION_COLORS } from '../lib/format'
 import { DurationInput } from '../components/DurationInput'
-import { loadPassportSdk } from '../lib/aztec'
+import { loadDeployment, loadPassportSdk } from '../lib/aztec'
 import { uploadMetadata } from '../lib/ipfs'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
-import { assertPinnedProgram } from '../lib/deployment'
 
 const MINUTE = 60
 const HOUR = 3600
@@ -100,15 +98,15 @@ type Setup = {
 }
 
 async function loadSetup(): Promise<Setup> {
-  const [program, feeToken, timeouts, maxDuration, registry] = await Promise.all([
-    publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'CRISP_PROGRAM' }),
+  // `loadDeployment` reads the program from the board and its Aztec contract from the program, and refuses either if it is not the
+  // one this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
+  const [{ program }, feeToken, timeouts, maxDuration, registry] = await Promise.all([
+    loadDeployment(),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'feeToken' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getTimeoutConfig' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'maxDuration' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'ciphernodeRegistry' }),
   ])
-  // The board is immutable but its address came from the build: the program it names must be the one the build is pinned to.
-  assertPinnedProgram(program, PINNED_DEPLOYMENT)
   const [randomness, sortition, minVotingDuration, remoteFinalityWindow] = await Promise.all([
     publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
     publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),

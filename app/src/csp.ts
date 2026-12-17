@@ -76,6 +76,8 @@ export const HEADER_CONNECT_HOSTS = [
   'https://*.drpc.org',
   'https://ethereum-rpc.publicnode.com',
   'https://gateway.pinata.cloud',
+  // A dedicated Pinata gateway (`<name>.mypinata.cloud`), which the production project's VITE_IPFS_GATEWAY names.
+  'https://*.mypinata.cloud',
 ]
 
 /** The full policy `vercel.json` sends as a header: the one above for the broadest hosts, and the directives only a header can carry. */
@@ -83,14 +85,18 @@ export const headerPolicy = (): string => policyOf(["'self'", 'data:', ...HEADER
 
 const connectSourcesOf = (policy: string): string[] => (policy.split('; ').find((d) => d.startsWith('connect-src '))?.split(' ').slice(1) ?? [])
 
-/** Whether `allowed` (a CSP host source, possibly `scheme://*.host`) covers `source`. */
+/**
+ * Whether `allowed` (a CSP host source, possibly `scheme://*.host`, possibly with a port) covers `source`. As in CSP, a source without a
+ * port means the scheme's default port only, so `https://*.drpc.org` does not cover `https://node.drpc.org:8443`: that needs the port
+ * listed (`https://*.drpc.org:8443`, or the exact host and port).
+ */
 function covers(allowed: string, source: string): boolean {
   if (allowed === source) return true
-  const wildcard = /^([a-z]+):\/\/\*\.(.+)$/.exec(allowed)
+  const wildcard = /^([a-z]+):\/\/\*\.([^/:]+)(:\d+)?$/.exec(allowed)
   if (!wildcard) return false
-  const [, scheme, suffix] = wildcard
+  const [, scheme, suffix, port = ''] = wildcard
   const target = /^([a-z]+):\/\/([^/:]+)(:\d+)?$/.exec(source)
-  return target !== null && target[1] === scheme && target[2].endsWith(`.${suffix}`)
+  return target !== null && target[1] === scheme && target[2].endsWith(`.${suffix}`) && (target[3] ?? '') === port
 }
 
 /** The connection sources of `policy` that the connection sources of `header` do not allow. */

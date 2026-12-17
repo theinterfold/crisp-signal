@@ -66,8 +66,8 @@ export function mainnetEnvProblems(env: Record<string, string | undefined>): str
   }
   // The point of the L1 endpoint is that the server cannot answer for it.
   const [rpc, server] = [env.VITE_MAINNET_L1_RPC_URL, env.VITE_MAINNET_CRISP_SERVER_URL]
-  if (rpc && server && valid('url', rpc) && valid('url', server) && new URL(rpc).host === new URL(server).host) {
-    problems.push('VITE_MAINNET_L1_RPC_URL is the CRISP server\'s host: the Ethereum endpoint must not be one the server operator controls.')
+  if (rpc && server && valid('url', rpc) && valid('url', server) && new URL(rpc).hostname === new URL(server).hostname) {
+    problems.push('VITE_MAINNET_L1_RPC_URL is on the CRISP server\'s host (whatever the port): the Ethereum endpoint must not be one the server operator controls.')
   }
   return problems
 }

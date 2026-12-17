@@ -61,6 +61,21 @@ describe('/api/pin', () => {
     expect(pinned).toBe(0)
   })
 
+  it('stops reading a body without a Content-Length once it passes the cap', async () => {
+    const { readBoundedText, MAX_BODY_BYTES } = await import('../api/_guard')
+    let pulled = 0
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 4096
+        controller.enqueue(new Uint8Array(4096))
+      },
+    })
+    const streamed = new Request(`${SITE}/api/pin`, { method: 'POST', body: endless, duplex: 'half' } as RequestInit)
+    await expect(readBoundedText(streamed)).resolves.toBeUndefined()
+    expect(pulled).toBeLessThan(MAX_BODY_BYTES + 4 * 65536)
+    await expect(readBoundedText(request({ body: JSON.stringify(doc()) }))).resolves.toBe(JSON.stringify(doc()))
+  })
+
   it('limits one caller, not the others, and says when to come back', async () => {
     const { POST } = await import('../api/pin')
     const { MAX_PINS_PER_IP } = await import('../api/_guard')

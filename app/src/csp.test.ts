@@ -60,6 +60,8 @@ describe('the policy sent as a header (vercel.json)', () => {
     for (const build of [
       { crispServer: 'https://private-crisp.theinterfold.com/aztec', aztecNode: 'https://aztec-testnet.drpc.org', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' },
       { crispServer: 'https://crisp.theinterfold.com', aztecNode: 'https://aztec-mainnet.drpc.org', l1Rpc: 'https://ethereum-rpc.publicnode.com', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' },
+      // The `crisp-signal` Vercel project's gateway: a dedicated Pinata one.
+      { crispServer: 'https://private-crisp.theinterfold.com/aztec', aztecNode: 'https://aztec-testnet.drpc.org', ipfsGateway: 'https://ivory-dark-lion-433.mypinata.cloud/ipfs/' },
     ]) {
       expect(uncoveredBy(header, contentSecurityPolicy(build))).toEqual([])
     }
@@ -73,5 +75,18 @@ describe('the policy sent as a header (vercel.json)', () => {
       'https://theinterfold.com',
       'https://evil-theinterfold.com',
     ])
+  })
+
+  it('accounts for ports: a wildcard covers the default port only, so a configured port must be listed', () => {
+    const custom = contentSecurityPolicy({ crispServer: 'https://crisp.theinterfold.com', aztecNode: 'https://node.drpc.org:8443', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' })
+    expect(uncoveredBy(header, custom)).toEqual(['https://node.drpc.org:8443'])
+    // Listed with its port, by wildcard or exactly, it is covered; another port or no port still is not.
+    const withPort = (extra: string) => header.replace("connect-src 'self'", `connect-src 'self' ${extra}`)
+    expect(uncoveredBy(withPort('https://*.drpc.org:8443'), custom)).toEqual([])
+    expect(uncoveredBy(withPort('https://node.drpc.org:8443'), custom)).toEqual([])
+    expect(uncoveredBy(withPort('https://*.drpc.org:9000'), custom)).toEqual(['https://node.drpc.org:8443'])
+    // The other way: a port in the header does not cover the default port.
+    const plain = contentSecurityPolicy({ crispServer: 'https://crisp.theinterfold.com', aztecNode: 'https://node.example.net', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/' })
+    expect(uncoveredBy(withPort('https://*.example.net:8443'), plain)).toEqual(['https://node.example.net'])
   })
 })

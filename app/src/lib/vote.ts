@@ -363,6 +363,18 @@ async function confirmHead(client: CrispAztec, e3Id: bigint, slot: Address, encr
   return 'unseen'
 }
 
+/**
+ * The kept ciphertexts a finished `submitBallot` may drop, and only those: the attempts that lost the race for the slot, the sent input
+ * itself when Aztec shows it superseded, and the parent it extended once it is the head. Never a blanket "all others of the slot": a
+ * newer head, or a cast another tab has not finished, is not this call's to delete.
+ */
+export function staleCiphertexts(done: { attempted: ReadonlySet<Hex>; sent: Hex; parent: Hex | undefined; head: HeadStatus }): Hex[] {
+  const stale = [...done.attempted].filter((hash) => hash !== done.sent)
+  if (done.head === 'superseded') stale.push(done.sent)
+  else if (done.head === 'head' && done.parent) stale.push(done.parent)
+  return stale
+}
+
 export type SubmittedBallot = { txHash: string; head: HeadStatus }
 
 /**
@@ -418,12 +430,16 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
   ]).then(([c, k]) => [c, k] as const)
 
   let headIndex: number | undefined
+  /** The ciphertext the latest attempt extended, and every ciphertext this call kept for an attempt: what the cleanup below may drop. */
+  let parent: Hex | undefined
+  const attempted = new Set<Hex>()
   const sent = await retryLostRace(
     async (attempt) => {
       if (attempt > 1) onProgress({ step: 'encrypting', detail: `Another input landed on the slot first: reading its head again (attempt ${attempt})` })
       invalidateLogs()
       const head = await resolveHead(client, e3Id, slot)
       headIndex = head?.index
+      parent = head ? keccak256(head.ciphertext) : undefined
       const census = attempt === 1 ? initialCensus : await fetchCensus(client, e3Id, initialCensus.leaves.length)
       const { cast: args, stagingTag } = await buildCast({
         deployedVkHashes,
@@ -449,6 +465,7 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
       const { client: sender, pay } = (await createTransactionAccount()).transaction()
       await pay({ kind: 'cast', e3Id, tag: stagingTag })
       // Kept before the send: a transaction reported dropped may still land, and a re-vote needs these bytes whenever it does.
+      attempted.add(args.encryptedVoteHash)
       await ciphertexts.set(e3Id, slot, args.encryptedVote)
       try {
         const result = await sender.cast(args)
@@ -472,8 +489,10 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
   invalidateLogs()
   onProgress({ step: 'sending', detail: 'Included on Aztec: checking it against the slot head' })
   const head = await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash)
-  // Only the newest input this browser wrote to the slot is kept; one that another input already extended is of no use to anybody.
-  await ciphertexts.keepOnly(e3Id, slot, head === 'superseded' ? undefined : sent.args.encryptedVoteHash)
+  // Cleanup is about this call's own inputs only, never "everything else of the slot": a newer head, or a cast another tab has not
+  // finished, stays. What this call may drop: the attempts that lost the race for the slot, this input too if Aztec shows it superseded,
+  // and the parent it extended once this input is the head (nothing can extend the parent any more).
+  await Promise.all(staleCiphertexts({ attempted, sent: sent.args.encryptedVoteHash, parent, head }).map((hash) => ciphertexts.remove(e3Id, slot, hash)))
   onProgress({ step: 'done', detail: 'Included on Aztec' })
   return { txHash: sent.txHash, head }
 }

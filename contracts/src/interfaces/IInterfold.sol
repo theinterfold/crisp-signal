@@ -50,18 +50,6 @@ interface IInterfold {
     function feeToken() external view returns (IERC20);
 
     function e3RefundManager() external view returns (address);
-
-    /// @dev `IInterfold.E3Stage`: 5 is `Complete`.
-    function getE3Stage(uint256 e3Id) external view returns (uint8);
-
-    function ciphernodeRegistry() external view returns (address);
-}
-
-/// @notice The part of the ciphernode registry the board reads.
-interface ICiphernodeRegistry {
-    /// @return nodes The committee members of the E3 that are not expelled.
-    /// @return scores Their ticket scores, aligned with `nodes`.
-    function getActiveCommitteeNodes(uint256 e3Id) external view returns (address[] memory nodes, uint256[] memory scores);
 }
 
 /// @notice The requester side of the Interfold refund manager.

@@ -173,6 +173,25 @@ export const crispSignalAztecAbi = [
   },
   {
     "type": "function",
+    "name": "directPaymentCap",
+    "inputs": [
+      {
+        "name": "pollId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "feePaid",
     "inputs": [
       {
@@ -345,6 +364,25 @@ export const crispSignalAztecAbi = [
   },
   {
     "type": "function",
+    "name": "registryOf",
+    "inputs": [
+      {
+        "name": "pollId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "returned",
     "inputs": [
       {
@@ -473,6 +511,11 @@ export const crispSignalAztecAbi = [
   {
     "type": "error",
     "name": "InvalidConfiguration",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidMetadataCid",
     "inputs": []
   },
   {
