@@ -84,10 +84,12 @@ function Confirmation({ head }: { head: HeadStatus | undefined }) {
     head === 'head'
       ? "Aztec shows it as the slot's latest input"
       : head === 'superseded'
-        ? 'Another input (for example a mask) has been added to the slot after it'
-        : head === 'unseen'
-          ? 'Aztec has not shown it yet'
-          : undefined
+        ? 'Another input (for example a mask) has been added to the slot after it, and it still counts'
+        : head === 'dropped'
+          ? 'Aztec shows it, but it does not extend the slot\'s latest usable input, so the tally will ignore it: cast again'
+          : head === 'unseen'
+            ? 'Aztec has not shown it yet'
+            : undefined
   return <span className="muted small">{shown ? `${shown}; c` : 'C'}onfirmed once proven.</span>
 }
 

@@ -57,7 +57,7 @@ sequenceDiagram
   in the browser. Fees are paid by Aztec's SponsoredFPC on the testnet (or by our own fee payer there too, when `VITE_FEE_FPC_ADDRESS` is set) and by our own fee payer on mainnet (see [FEES.md](FEES.md)), so voters need no wallet and no gas.
   Each document registers once per poll. The ZKPassport registry was upgraded on 2 Dec 2025, so registration passes
   the artifact of the deployed build (`app/src/lib/zkpassport-registry/`, pinned to a zkpassport-packages commit)
-  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP main `12f0f22`) is the class `@crisp-e3/aztec` 0.30.0 inlines (the capsule is the SDK's `registrationCapsule`), so `app/src/lib/register.ts` still connects with its vendored artifact and checks the class.
+  instead of the one `@zkpassport/aztec` 0.1.0-beta bundles. The CrispAztec of the board (CRISP 0.31.0, class `0x1893…85fc`) is the class `@crisp-e3/aztec` 0.31.0 inlines (the capsule is the SDK's `registrationCapsule`), so `app/src/lib/register.ts` still connects with its vendored artifact and checks the class.
   The Aztec engine (PXE, account, contract) starts in the background when the app opens; registration shows the step it is on.
   The registered slot is an EVM key made for this poll and kept in `localStorage`, so the voter's
   account and the slot are not linked on chain.
@@ -76,7 +76,13 @@ sequenceDiagram
   the app **always** also asks `state/previous-ciphertext` (the proven head), whatever it holds itself, and then uses whichever copy matches the
   hash, its own included, so a re-vote and a mask make the same requests however the server answers (a server that picks which requests
   fail cannot tell them apart). The newest ciphertext the browser wrote to each slot is kept in IndexedDB, keyed by poll and slot (the
-  voter's own slot keeps its entry when they mask someone else's). An entry is dropped only for a reason about that input: it was the parent
+  voter's own slot keeps its entry when they mask someone else's). With CRISP 0.31.0 the head is the end of the slot's chain of *usable*
+  entries (bytes that re-commit to the logged commitment, `reproducesCommitment`), so the bytes of every entry the rule has to judge are
+  read in that same order (hash, proven head, own copy); when one cannot be read the head is open and the app asks the voter to try
+  again (`SlotHeadUnavailable`), never guessing a parent. `cast` carries the slot's latest committed input as its guard
+  (`lastSeenPlusOne`), so a lost race reverts and is retried; after the send the app reports whether the tally counts the input
+  (`head`), still counts it through a later one (`superseded`), or ignores it (`dropped`: cast again). The committee key commitment the
+  ballot is checked against before staging is read from Ethereum through the app's own endpoint (`getL1CommitteeKeyCommitment`). An entry is dropped only for a reason about that input: it was the parent
   a newer cast of this browser extended, the attempt lost the race for the slot, Aztec shows it superseded, or the poll closed; never "all
   the others", so another tab's newer head or unfinished cast survives. Entries an earlier version kept in localStorage are verified and
   moved to IndexedDB first, and deleted from localStorage only once the store has them.
@@ -184,7 +190,7 @@ After changing the contracts, regenerate the app's ABI from `contracts/out` into
 
 ```sh
 cd app
-npm install             # @crisp-e3/sdk and @crisp-e3/aztec 0.30.0 from npm
+npm install             # @crisp-e3/sdk and @crisp-e3/aztec 0.31.0 from npm
 cp .env.example .env    # set PINATA_JWT; the testnet defaults are today's testnet deployment
 npm run dev             # http://localhost:5180
 npm run build
@@ -222,7 +228,7 @@ Error: VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incom
 On Vercel, the production site's project sets `VITE_NETWORK=mainnet` and the `VITE_MAINNET_*` variables; the testnet project sets
 `VITE_NETWORK=testnet` (with the unprefixed testnet variables below).
 
-The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.30.0 from npm. The ZKPassport round client (`CrispAztec`,
+The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.31.0 from npm. The ZKPassport round client (`CrispAztec`,
 `nationalityCommitment`) comes from the `@crisp-e3/aztec/passport` entry; `package.json` overrides `@crisp-e3/sdk` so
 both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTIONS=--max-old-space-size=8192`.
 
