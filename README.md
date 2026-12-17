@@ -130,6 +130,24 @@ forge script script/Deploy.s.sol --rpc-url sepolia --broadcast --skip-simulation
 simulation charges, so a simulated gas limit runs out. With the flag, forge uses the node's
 `eth_estimateGas`. The constructor checks the program is bound to the same Interfold as the board.
 
+**Mainnet.** The board constructor reverts `InvalidConfiguration` unless the program has code and its `interfold()` is the mainnet
+Interfold `0x28cF…c715`, so deploy the board only after the DAO has executed `registerE3Program(program)` and the program's owner has
+run `bindInterfold` (CRISP `pnpm wire:bind`). It reverts `MockDocumentsOnMainnet` for `allowMockDocuments = true`, and the script
+never passes it on chain 1. Rehearsed on an anvil fork of mainnet (program deployed, registered by the impersonated DAO executor and
+bound; the script, run without `--broadcast` first, simulates fine on a chain-id-1 node, so `--skip-simulation` is not needed there):
+
+```sh
+cd contracts
+# Dry run: simulates the deployment and prints the board address, sends nothing.
+CRISP_AZTEC_PROGRAM=0x<program> forge script script/Deploy.s.sol --rpc-url $MAINNET_RPC_URL --private-key $DEPLOYER_KEY
+# Send (add --broadcast; use --ledger or --account instead of --private-key if the deployer is a hardware or keystore account).
+CRISP_AZTEC_PROGRAM=0x<program> forge script script/Deploy.s.sol --rpc-url $MAINNET_RPC_URL --broadcast --private-key $DEPLOYER_KEY
+```
+
+Then check `cast call <board> 'ALLOW_MOCK_DOCUMENTS()(bool)'` is `false`, `INTERFOLD()` is `0x28cF63B459e6218C69EA97ea7D90541cf648c715`
+and `CRISP_PROGRAM()` is the program, and verify the source:
+`forge verify-contract <board> src/CrispSignalAztec.sol:CrispSignalAztec --chain 1 --constructor-args $(cast abi-encode 'c(address,address,bool)' 0x28cF63B459e6218C69EA97ea7D90541cf648c715 <program> false)`.
+
 After changing the contracts, regenerate the app's ABI from `contracts/out` into
 `app/src/lib/contracts.generated.ts`.
 
@@ -176,13 +194,41 @@ The app uses `@crisp-e3/sdk` and `@crisp-e3/aztec` 0.30.0 from npm. The ZKPasspo
 `nationalityCommitment`) comes from the `@crisp-e3/aztec/passport` entry; `package.json` overrides `@crisp-e3/sdk` so
 both packages share one copy. `npm run build` can need a larger heap: `NODE_OPTIONS=--max-old-space-size=8192`.
 
+The mainnet Vercel project (`crisp-signal`, domain `poll.theinterfold.com`) needs exactly these variables; the build fails, naming each
+one, if a required one is missing or malformed (an optional URL that is set, including `VITE_MAINNET_L1_RPC_URL`, must be `https://`). Vercel runs `npm run build`.
+
+| Variable | Scope | Required | Value |
+|---|---|---|---|
+| `VITE_NETWORK` | build | yes: unset builds the testnet | `mainnet` |
+| `VITE_MAINNET_BOARD_ADDRESS` | build | yes | the mainnet `CrispSignalAztec` (after the board deploy above) |
+| `VITE_MAINNET_CRISP_SERVER_URL` | build | yes | the mainnet CRISP server in Aztec mode, `https://…` (it also serves `/chain/rpc`) |
+| `VITE_MAINNET_FEE_FPC_ADDRESS` | build | yes | the mainnet `CrispFpc` (32-byte Aztec address) |
+| `VITE_MAINNET_ZKPASSPORT_DOMAIN` | build | yes | `poll.theinterfold.com` (what `CrispAztec` is deployed with) |
+| `VITE_MAINNET_AZTEC_NODE_URL` | build | no | default `https://aztec-mainnet.drpc.org` |
+| `VITE_MAINNET_AZTEC_EXPLORER_URL` | build | no | default `https://aztecscan.xyz` |
+| `VITE_IPFS_GATEWAY` | build | no | default `https://gateway.pinata.cloud/ipfs/` |
+| `VITE_WALLETCONNECT_PROJECT_ID` | build | no (poll creators only) | a Reown project id that allows `poll.theinterfold.com` |
+| `PINATA_JWT` | runtime (the `/api/pin` function), never bundled | yes for poll creation (without it `/api/pin` answers 503) | a Pinata key scoped to `pinJSONToIPFS` |
+| `NODE_OPTIONS` | build | recommended | `--max-old-space-size=8192` |
+
+Cross-origin isolation (COOP `same-origin`, COEP `require-corp`, set by `app/vercel.json`) makes the browser refuse every cross-origin
+response that lacks CORS. Checked on 2026-12-17 with `curl`, sending `Origin: https://poll.theinterfold.com`:
+- `aztec-mainnet.drpc.org`: an `OPTIONS` preflight (`Access-Control-Request-Method: POST`, `Access-Control-Request-Headers: content-type`) answered
+  204 with `access-control-allow-origin: https://poll.theinterfold.com`, `allow-methods: POST`, `allow-headers: content-type`; a real `POST` of
+  `node_getNodeInfo` answered 200 with `access-control-allow-origin: *`.
+- `gateway.pinata.cloud`: a `GET` of a pinned CID (`bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi`, from the IPFS docs, not a poll) answered
+  200 with `access-control-allow-origin: *`; an `OPTIONS` preflight (`Access-Control-Request-Method: GET`) answered 204 with `access-control-allow-origin: *`.
+  The app's gateway read is a plain `GET` with no custom header, so it needs no preflight. No poll metadata CID was fetched.
+
+This shows CORS only, not a browser run under COEP. A server of ours must send the same. Re-check after changing the node or the gateway.
+
 Every new `CrispAztec` deploy also needs the vendored artifact swapped (`app/src/lib/zkpassport-registry/CrispAztec.json`, see its
 README: the app refuses any other class), and a real registration and vote through the site before announcing.
 
 | Variable | Purpose |
 |---|---|
 | `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
-| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_FEE_FPC_ADDRESS`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (local development only, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
+| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_FEE_FPC_ADDRESS`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (development only, must be `https://` or the build fails, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
 | `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x1564dA6aF49A18F0a8E394150d3f4f370F82b084` (redeployed with the CrispFpc fee-ticket rollout, domain `poll-testnet.theinterfold.com`; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
 | `VITE_L1_RPC_URL` | Optional, local development only: Ethereum reads through this endpoint instead of the CRISP server's (see below) |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
@@ -242,7 +288,11 @@ server.
 
 Creating a poll costs the Interfold fee in Sepolia MockUSDC (about 22 USDC for a one-day poll with
 the Minimum committee); the create page links the testnet faucet. A poll's voting window must open
-after the committee's key setup (about 40 minutes) and last at least an hour.
+after the committee's key setup and last at least the program's `minVotingDuration`. The create page reads the setup time from the
+network: the Interfold's randomness request timeout + the registry's sortition window + the DKG window. On Sepolia that is
+936 + 180 + 1800 = 2916 s (about 49 minutes); on mainnet it is 3600 + 600 + 21,600 = 25,800 s (7.2 hours), so a mainnet poll
+opens at least 25,800 s (plus a 10-minute submission margin) after its creation, and the form starts at 8 hours. After the close, the
+compute window is 7 days, the decryption window 6 hours and the whole round at most 30 days (mainnet).
 
 ### Parameter sets
 
@@ -254,9 +304,11 @@ app has no circuits for, or of a set other than the one the build's network runs
 anything is registered or proved.
 
 A secure-8192 ballot is large: its ciphertext is 369 kB (1.3 kB for insecure-64), and the two base proofs take 25 to 40 s and
-6 to 8 GB of memory in a desktop browser (measurements below), which no phone's browser has. The poll page therefore tells phone
-and low-memory browsers to use the CRISP mobile app for such a poll, which proves natively, instead of letting them register and
-fail while proving. After the base proofs the prover's WASM instance is destroyed so the Aztec transaction proof does not run on
+6 to 8 GB of memory in a desktop browser (measurements below), which no phone's or tablet's browser has. Production voting is
+therefore desktop-only: for such a poll the poll page tells phones, tablets (including a phone that asked for the desktop site, which keeps
+a finger-only primary pointer) and browsers that report under 8 GB (`navigator.deviceMemory`, Chromium) to open the page in a desktop
+browser, and offers them no registration, ballot, mask or warm-up, instead of letting them register and fail while proving. There is no
+app to download. After the base proofs the prover's WASM instance is destroyed so the Aztec transaction proof does not run on
 top of it.
 
 Measured on an M-series Mac (30 threads, loaded by other jobs, so read the times as upper bounds), production build, cross-origin
@@ -272,7 +324,7 @@ the 128 MiB SRS download and bb.js start; "warm" is a second ballot in the same 
 
 After `destroyBBApi()` Chrome returned from 5.2 to 1.9 GiB within 20 s (WASM memory is freed when the instance is collected, not at
 once). I could not measure a phone's browser: the iOS simulator's Safari did not answer `simctl openurl` on this host. With a 5 to 8 GB
-peak a phone's tab is not expected to survive, hence the mobile-app redirect.
+peak a phone's tab is not expected to survive, hence the desktop-only rule.
 
 #### Where a secure-8192 ballot's browser memory goes
 
@@ -302,7 +354,7 @@ Threads do not move the peak (memory is per instance, not per thread) and only c
 is worse in WebKit, so it was not adopted. Two things found on the way: the SDK decides "browser or Node" with `typeof window`, so its prover must not be run
 inside a Worker as it is (it would take the Node branch and try to cache the 128 MiB SRS in IndexedDB, which Chrome refuses with "serialized keys and/or
 value are too large"); and the first run in a page costs the SRS download (about 2 to 3 s here). What remains is structural: a 2^21-gate proof needs a 4 GiB
-wasm32 memory, so a lower peak needs a smaller circuit or a native prover, which is why phones are sent to the mobile app.
+wasm32 memory, so a lower peak needs a smaller circuit or a native prover, which is why phones and tablets are told to use a desktop browser.
 
 `app/bench/` measures this in a real browser (`npm i --no-save playwright && npx playwright install webkit`; then
 `npx vite build -c bench/vite.config.ts`, `npx vite preview -c bench/vite.config.ts` and `node bench/run.mjs chromium|webkit secure-8192`).
