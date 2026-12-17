@@ -46,3 +46,22 @@ export function parseMetadata(value: unknown): PollMetadata {
   }
   throw new Error('Not a CRISP Signal poll document.')
 }
+
+/** The bytes a poll document is published as: the fields in a fixed order, no whitespace. Its CID (`lib/cid.ts`) is what the board stores. */
+export const canonicalMetadataJson = (metadata: PollMetadata): string => JSON.stringify(parseMetadata(metadata))
+
+/**
+ * Why a poll's option labels cannot be relied on, or undefined when they can: voting waits for it. A ballot is only an option's index,
+ * so the labels must be the ones of the poll's CID (checked when they were fetched, `lib/ipfs.ts`), one per option (an index beyond the
+ * count encodes as an all-zero vote).
+ */
+export function labelsProblemOf(metadata: { data?: PollMetadata; error?: unknown }, numOptions: number): string | undefined {
+  if (metadata.data) {
+    return metadata.data.options.length === numOptions
+      ? undefined
+      : `Voting is paused: the poll's details list ${metadata.data.options.length} options but the ballot has ${numOptions}.`
+  }
+  return metadata.error
+    ? "Voting is paused: the poll's option labels could not be loaded and checked against the poll's CID, so a choice could not be shown as the voter means it."
+    : "Checking the poll's option labels…"
+}

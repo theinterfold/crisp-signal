@@ -27,6 +27,9 @@ contract CrispSignalAztec {
     /// @dev One credit per registered document: one vote each.
     uint256 internal constant CREDITS = 1;
 
+    /// @dev `IInterfold.E3Stage.Complete`.
+    uint8 internal constant E3_STAGE_COMPLETE = 5;
+
     struct Poll {
         uint256 e3Id;
         address creator;
@@ -71,10 +74,19 @@ contract CrispSignalAztec {
 
     Poll[] internal _polls;
 
+    /// @notice The Interfold refund manager of a poll's E3 as it was when the poll was created. Interfold sends a failed E3's escrow to
+    ///         the manager snapshotted for it, and the owner may later replace the global one, so a refund is claimed from this one.
+    mapping(uint256 pollId => address) public refundManagerOf;
+    /// @notice What the creator paid for a poll (the Interfold quote), the bound of everything the board returns for it.
+    mapping(uint256 pollId => uint256) public feePaid;
+    /// @notice What the board has already returned to a poll's creator (refunds and direct payments together).
+    mapping(uint256 pollId => uint256) public returned;
+
     event PollCreated(
         uint256 indexed pollId, uint256 indexed e3Id, address indexed creator, string metadataCid
     );
     event RefundForwarded(uint256 indexed pollId, address indexed creator, uint256 amount);
+    event DirectPaymentRecovered(uint256 indexed pollId, address indexed creator, uint256 amount);
 
     error InvalidConfiguration();
     error MissingMetadata();
@@ -83,6 +95,8 @@ contract CrispSignalAztec {
     error FeeAboveMax(uint256 fee, uint256 maxFee);
     error UnknownPoll(uint256 pollId);
     error NotCreator(address caller);
+    error PollNotComplete(uint256 pollId);
+    error NothingToRecover(uint256 pollId);
 
     constructor(IInterfold interfold, address crispProgram, bool allowMockDocuments) {
         if (
@@ -136,18 +150,45 @@ contract CrispSignalAztec {
 
         pollId = _polls.length;
         _polls.push(Poll(e3Id, msg.sender, feeToken, uint64(block.timestamp), r.metadataCid));
+        // The manager Interfold snapshotted for this E3 in `request` (the same transaction).
+        refundManagerOf[pollId] = INTERFOLD.e3RefundManager();
+        feePaid[pollId] = fee;
         emit PollCreated(pollId, e3Id, msg.sender, r.metadataCid);
     }
 
-    /// @notice Claims the requester refund of a failed poll and forwards it to the poll's creator.
+    /// @notice Claims the requester refund of a failed poll and forwards it to the poll's creator. The refund is claimed from the
+    ///         manager that held the poll's E3 when it was created, even if Interfold has since replaced its refund manager.
     function claimRefund(uint256 pollId) external returns (uint256 amount) {
         Poll storage poll = _poll(pollId);
         if (msg.sender != poll.creator) revert NotCreator(msg.sender);
         uint256 before = poll.feeToken.balanceOf(address(this));
-        IE3RefundManager(INTERFOLD.e3RefundManager()).claimRequesterRefund(poll.e3Id);
+        IE3RefundManager(refundManagerOf[pollId]).claimRequesterRefund(poll.e3Id);
         amount = poll.feeToken.balanceOf(address(this)) - before;
+        returned[pollId] += amount;
         poll.feeToken.safeTransfer(poll.creator, amount);
         emit RefundForwarded(pollId, poll.creator, amount);
+    }
+
+    /// @notice Recovers money Interfold paid straight to this contract as the requester of a completed poll (it does so when a round
+    ///         completes with no active committee node left; the board gets no callback and the money would stay here for ever).
+    /// @dev The board cannot tell whose money a balance is, so the recovery is bounded instead: only the poll's creator, only once the
+    ///      E3 is complete, at most what the creator paid for the poll minus what the board has already returned for it, and never
+    ///      more than the board holds. Interfold pays out at most the fee of the E3, so the creator of a poll recovers at most what
+    ///      was theirs unless another creator's direct payment sits here too, in which case it is first come, first served up to each
+    ///      creator's own fee.
+    function recoverDirectPayment(uint256 pollId) external returns (uint256 amount) {
+        Poll storage poll = _poll(pollId);
+        if (msg.sender != poll.creator) revert NotCreator(msg.sender);
+        if (INTERFOLD.getE3Stage(poll.e3Id) != E3_STAGE_COMPLETE) revert PollNotComplete(pollId);
+        uint256 paid = feePaid[pollId];
+        uint256 done = returned[pollId];
+        uint256 remaining = paid > done ? paid - done : 0;
+        uint256 held = poll.feeToken.balanceOf(address(this));
+        amount = remaining < held ? remaining : held;
+        if (amount == 0) revert NothingToRecover(pollId);
+        returned[pollId] = done + amount;
+        poll.feeToken.safeTransfer(poll.creator, amount);
+        emit DirectPaymentRecovered(pollId, poll.creator, amount);
     }
 
     function pollCount() external view returns (uint256) {

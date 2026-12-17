@@ -15,6 +15,7 @@ import {
   INTERFOLD_ADDRESS,
   IS_MAINNET,
   PARAM_SET,
+  PINNED_DEPLOYMENT,
 } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
@@ -26,6 +27,7 @@ import { uploadMetadata } from '../lib/ipfs'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
+import { assertPinnedProgram } from '../lib/deployment'
 
 const MINUTE = 60
 const HOUR = 3600
@@ -105,6 +107,8 @@ async function loadSetup(): Promise<Setup> {
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'maxDuration' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'ciphernodeRegistry' }),
   ])
+  // The board is immutable but its address came from the build: the program it names must be the one the build is pinned to.
+  assertPinnedProgram(program, PINNED_DEPLOYMENT)
   const [randomness, sortition, minVotingDuration, remoteFinalityWindow] = await Promise.all([
     publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
     publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),

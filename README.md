@@ -69,8 +69,12 @@ sequenceDiagram
   two encryption proofs and the ballot proof, with no aggregation; the Aztec contract verifies them
   itself and checks the ballot is encrypted to the key it stored, and the proofs never leave the
   device), staged with the CRISP server, which attests availability, and cast on Aztec. Voters can
-  recast; the latest ballot counts. The app keeps each ciphertext it cast, because the server only
-  indexes a ballot once Aztec has proven its epoch and a revote has to build on the latest one.
+  recast; the latest ballot counts. A new input has to build on the slot's latest one, so the app fetches that
+  ciphertext **by its hash** from the CRISP server (`GET /availability/objects/{hash}`, checked against the hash Aztec logged) as soon
+  as the input is in a block, for every input alike, so the server cannot tell a re-vote from a mask by the requests. It also keeps
+  the newest ciphertext it cast per poll in IndexedDB (dropped when a newer one lands or the poll closes) as a fallback. **Integration
+  point:** the server route that serves *staged* (not yet proven) bytes by hash is CRISP's audit H-2 change; until it lands the app falls
+  back to `state/previous-ciphertext` (proven heads only), and a mask on another voter's slot can delay its owner for one to two hours.
 - **Staging passes**: before attesting a ciphertext the server checks a zero-knowledge *staging
   pass*, made in the browser with the voter's own slot key: it proves the sender holds the key of some
   registered slot, without saying which, and reveals a one-time tag, so each slot key can stage at most
@@ -86,7 +90,9 @@ sequenceDiagram
   | rate limited (429) | no | resends the same pass after 5 s doubling to 60 s, for 5 minutes |
 - **Masks**: any registered voter can add an unsigned all-zero ballot to a uniformly random registered
   slot, or to their own. The circuit adds it to the slot's current ciphertext, so no choice changes, but on Aztec
-  it is indistinguishable from a vote or a re-vote, which makes vote receipts unreliable.
+  it is indistinguishable from a vote or a re-vote, which makes vote receipts unreliable. The next ballot of the masked voter builds on
+  the mask, so masking a *random* voter can delay them (until the server serves the mask's bytes, or Aztec proves its epoch): the page
+  says so and asks for confirmation. Masking one's own slot delays nobody.
 - **Results** are 1-2 hours slower than on Ethereum alone: after voting closes, the round's input root
   reaches Ethereum only once Aztec has proven the epoch (the program waits at least its
   `remoteFinalityWindow`, 3 hours on the current deployment, inside the Interfold's compute window);
@@ -116,6 +122,14 @@ on chain id 1 (`MockDocumentsOnMainnet`), so no mainnet board can be deployed th
 the board to decide whether the create page offers the option (the Sepolia board `0x9a4c…` predates the flag, has no such function and
 allows mocks). Registration takes a poll's eligibility from the round on Aztec (`get_round`), refusing a poll whose round differs from what
 Ethereum announced.
+
+**Refunds.** The board is the E3's requester, so a failed poll's refund and, in a rare edge case, a payment Interfold sends straight to the
+requester (a round that completes with no active committee node left) reach the board, not the creator. At `createPoll` the board stores
+the refund manager Interfold snapshotted for the E3 (`refundManagerOf(pollId)`) and the fee paid (`feePaid(pollId)`), so `claimRefund`
+works even if the DAO later replaces the Interfold's refund manager. `recoverDirectPayment(pollId)` lets the creator of a *completed*
+poll take what the board holds, at most `feePaid - returned` for that poll (`returned` counts refunds already forwarded) and never more than
+its balance. The board cannot tell whose money a balance is, so two creators' strays would be first come, first served up to each one's
+own fee. Boards deployed before this change have neither function.
 
 Deploy (needs a funded key and the Aztec CRISP program of the network). The script picks the Interfold and the flag from the chain:
 Sepolia gets the Sepolia Interfold and `allowMockDocuments = true`, Ethereum mainnet gets the mainnet Interfold and `false`, any other chain
@@ -185,6 +199,9 @@ Error: VITE_NETWORK=mainnet cannot be built yet, the mainnet deployment is incom
   - VITE_MAINNET_CRISP_SERVER_URL is not set: it is the CRISP server in Aztec mode that serves mainnet rounds.
   - VITE_MAINNET_FEE_FPC_ADDRESS is not set: it is the CrispFpc deployed on Aztec mainnet, which pays voters' fees (...).
   - VITE_MAINNET_ZKPASSPORT_DOMAIN is not set: it is the domain the mainnet CrispAztec contract on Aztec was deployed with (...).
+  - VITE_MAINNET_CRISP_PROGRAM_ADDRESS is not set: it is the CRISPAztecProgram on Ethereum mainnet the board requests rounds from: ...
+  - VITE_MAINNET_CRISP_AZTEC_ADDRESS is not set: it is the CrispAztec instance on Aztec mainnet that program is wired to ...
+  - VITE_MAINNET_L1_RPC_URL is not set: it is an Ethereum mainnet JSON-RPC endpoint (https) that the CRISP server operator does not run ...
 ```
 
 On Vercel, the production site's project sets `VITE_NETWORK=mainnet` and the `VITE_MAINNET_*` variables; the testnet project sets
@@ -201,7 +218,10 @@ one, if a required one is missing or malformed (an optional URL that is set, inc
 |---|---|---|---|
 | `VITE_NETWORK` | build | yes: unset builds the testnet | `mainnet` |
 | `VITE_MAINNET_BOARD_ADDRESS` | build | yes | the mainnet `CrispSignalAztec` (after the board deploy above) |
-| `VITE_MAINNET_CRISP_SERVER_URL` | build | yes | the mainnet CRISP server in Aztec mode, `https://…` (it also serves `/chain/rpc`) |
+| `VITE_MAINNET_CRISP_SERVER_URL` | build | yes | the mainnet CRISP server in Aztec mode, `https://…` (committee key, staging, fee tickets; mainnet reads Ethereum through the endpoint below, not through it) |
+| `VITE_MAINNET_CRISP_PROGRAM_ADDRESS` | build | yes | the mainnet `CRISPAztecProgram` the board requests from (20-byte address): pinned, see "Pinned deployment" |
+| `VITE_MAINNET_CRISP_AZTEC_ADDRESS` | build | yes | the mainnet `CrispAztec` instance that program is wired to (32-byte Aztec address): pinned |
+| `VITE_MAINNET_L1_RPC_URL` | build | yes | an Ethereum mainnet JSON-RPC endpoint, `https://…`, not run by the CRISP server's operator and on another host than it. It is in the bundle, so use a keyless public endpoint or a key restricted to `poll.theinterfold.com` |
 | `VITE_MAINNET_FEE_FPC_ADDRESS` | build | yes | the mainnet `CrispFpc` (32-byte Aztec address) |
 | `VITE_MAINNET_ZKPASSPORT_DOMAIN` | build | yes | `poll.theinterfold.com` (what `CrispAztec` is deployed with) |
 | `VITE_MAINNET_AZTEC_NODE_URL` | build | no | default `https://aztec-mainnet.drpc.org` |
@@ -228,7 +248,7 @@ README: the app refuses any other class), and a real registration and vote throu
 | Variable | Purpose |
 |---|---|
 | `VITE_NETWORK` | `testnet` (default) or `mainnet`: which network the build serves |
-| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_FEE_FPC_ADDRESS`, `VITE_MAINNET_ZKPASSPORT_DOMAIN` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_L1_RPC_URL` (development only, must be `https://` or the build fails, see below), `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
+| `VITE_MAINNET_BOARD_ADDRESS`, `VITE_MAINNET_CRISP_SERVER_URL`, `VITE_MAINNET_FEE_FPC_ADDRESS`, `VITE_MAINNET_ZKPASSPORT_DOMAIN`, `VITE_MAINNET_CRISP_PROGRAM_ADDRESS`, `VITE_MAINNET_CRISP_AZTEC_ADDRESS`, `VITE_MAINNET_L1_RPC_URL` | Mainnet build only, required (see above). Optional there: `VITE_MAINNET_AZTEC_NODE_URL` (default `https://aztec-mainnet.drpc.org`), `VITE_MAINNET_AZTEC_EXPLORER_URL` (default `https://aztecscan.xyz`) |
 | `VITE_BOARD_ADDRESS` | Testnet build: deployed `CrispSignalAztec` (default Sepolia testnet: `0x1564dA6aF49A18F0a8E394150d3f4f370F82b084` (redeployed with the CrispFpc fee-ticket rollout, domain `poll-testnet.theinterfold.com`; the CRISP program is on Avail data availability since 2026-12-04), whose CrispAztec (CRISP PR #27) verifies a proof bound to the account and the network (the testnet default `VITE_ZKPASSPORT_AZTEC_NETWORK`) |
 | `VITE_L1_RPC_URL` | Optional, local development only: Ethereum reads through this endpoint instead of the CRISP server's (see below) |
 | `VITE_CRISP_SERVER_URL` | Hosted CRISP server in Aztec mode (`https://private-crisp.theinterfold.com/aztec`): committee key and ciphertext staging |
@@ -241,15 +261,32 @@ README: the app refuses any other class), and a real registration and vote throu
 | `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional: adds WalletConnect to the wallet modal (poll creators only) |
 
-**Ethereum reads go through the CRISP server**, not a provider: the public client and wagmi's read transport use `<server URL>/chain/rpc`,
+**Ethereum reads.** *Mainnet:* every read (the board, the program, the Interfold's E3 with its committee key commitment, the round, the
+tally) goes through `VITE_MAINNET_L1_RPC_URL`, an endpoint the CRISP server's operator does not control, because the server must not be
+the app's only view of Ethereum: whoever answered for it could name another Aztec contract and committee key, read the ballots staged with
+it and show any result. Even so the build pins the `CRISPAztecProgram` and the `CrispAztec` instance (see "Pinned deployment"), and
+refuses a board, an E3 or a program that names others. *Testnet* (a demo, not hardened this way): the public client and wagmi's read
+transport use `<server URL>/chain/rpc`,
 a read-only, allowlisted JSON-RPC endpoint, so the bundle carries no RPC key (and `VITE_SEPOLIA_RPC_URL` is gone). The server answers only
 for the contracts in its `INDEX_CONTRACTS` (and Multicall3 calls whose targets are all among them), so the server of a network must list
 every contract the app reads: **the board, the CRISP program, the Interfold, the ciphernode registry and the fee token** (testnet also the
-faucet, for the create page's gas estimate). **The mainnet server's `INDEX_CONTRACTS` must list the mainnet board, program, Interfold,
-registry and fee token (USDS).** The app calls `eth_call` (also inside `aggregate3`), `eth_getLogs`, `eth_getBlockByNumber`,
+faucet, for the create page's gas estimate). (Mainnet does not use this endpoint, so its server's `INDEX_CONTRACTS` no longer matters to the app.) The app calls `eth_call` (also inside `aggregate3`), `eth_getLogs`, `eth_getBlockByNumber`,
 `eth_blockNumber`, `eth_chainId`, `eth_getBalance`, `eth_getTransactionCount`, `eth_estimateGas`, `eth_gasPrice`,
 `eth_maxPriorityFeePerGas`, `eth_feeHistory`, `eth_getTransactionReceipt` and `eth_getTransactionByHash`, all served. Transactions
 are sent by the user's wallet, never through this endpoint.
+
+### Pinned deployment (mainnet)
+
+A mainnet build is made for one `CRISPAztecProgram` and one `CrispAztec` instance (`VITE_MAINNET_CRISP_PROGRAM_ADDRESS`,
+`VITE_MAINNET_CRISP_AZTEC_ADDRESS`; the build fails without them). The app reads the program from the board and the Aztec contract from
+`program.l2Program()` as before, and refuses to load, vote or register if either differs from its pin (`lib/deployment.ts`), if an E3
+names another program, or if the CRISP server's `/voting/remote-input/config` names others. An Aztec address commits to the contract's class
+and constructor arguments (availability signer, vk hashes, registry), so with the vendored artifact's class check this fixes the instance.
+Both values are known only after the Aztec deploy and the DAO's registration: until then the build cannot be made, and the Vercel
+variables stay unset.
+
+ZKPassport dev mode (mock documents) is hard-gated off in a mainnet build (`requestPassportProof` refuses a poll that allows them and never
+asks the SDK for dev mode), whatever L1 says.
 
 The Aztec contract's address is read from the board (`CRISP_PROGRAM().l2Program()`), and the CRISP
 server's config is checked against it. Only the create page (and a failed poll's
@@ -293,6 +330,23 @@ network: the Interfold's randomness request timeout + the registry's sortition w
 936 + 180 + 1800 = 2916 s (about 49 minutes); on mainnet it is 3600 + 600 + 21,600 = 25,800 s (7.2 hours), so a mainnet poll
 opens at least 25,800 s (plus a 10-minute submission margin) after its creation, and the form starts at 8 hours. After the close, the
 compute window is 7 days, the decryption window 6 hours and the whole round at most 30 days (mainnet).
+
+### Hosting and hardening
+
+- **`/api/pin`** (the Pinata key) pins only a poll document, only for a request from the site itself (`Origin` equal to the request's origin
+  or listed in `PIN_ALLOWED_ORIGINS`, comma separated, e.g. a preview domain), only as `application/json`, at most 16 kB, and at most 10
+  per hour per caller and 200 per hour per function instance (`api/_guard.ts`). The limiter lives in memory, so it bounds one instance:
+  also add a Vercel Firewall rate-limit rule for `/api/pin` and a usage alert on the Pinata key.
+- **Poll details are verified.** The board stores an IPFS CID; the app hashes what the gateway returns and shows it only if it is that
+  CID's content (CIDv1 raw sha2-256, `bafkrei…`, what Pinata gives these documents; any other form is refused), and after `/api/pin` it
+  checks the CID it got back against the document it sent before the creator pays. Voting waits until the labels are verified and there is one per
+  option.
+- **Content-Security-Policy.** A production build puts a policy first in the page (`src/csp.ts`, from the hosts the build is configured
+  with): scripts only from the site plus `wasm-unsafe-eval`, workers from the site and `blob:`, `connect-src` only the CRISP server, the
+  Aztec node, the Ethereum endpoint, the IPFS gateway, the SRS hosts of bb.js, ZKPassport and WalletConnect. `app/vercel.json` adds
+  `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff` and `Referrer-Policy: no-referrer`. It exists because the slot keys sit in
+  `localStorage`. A host the app starts using must be added to `src/csp.ts`.
+- `vercel.json` runs `npm ci` (the lockfile is npm's; the `packageManager` field is gone).
 
 ### Parameter sets
 
@@ -376,6 +430,10 @@ minute or more per transaction, and keep the tab open. So is registering.
   as well as the keys, so a restored browser does not stage with passes the server has already used; restoring never replaces a key
   the browser already holds and never lowers a counter.
 - Masks are opt-in: they protect only as far as voters actually submit them.
+- **Who sees your IP.** Besides the CRISP server (see FEES.md), the Aztec node provider (`aztec-mainnet.drpc.org` by default) sees the IP
+  address of every registration and cast it relays, and each of those is public on Aztec (the registered slot, the slot an input writes),
+  so it can tell an input for the sender's own slot from a mask exactly as the server can. The ZKPassport servers (`bridge.zkpassport.id`,
+  its dashboard API), the Ethereum endpoint and the IPFS gateway (which poll is read) also see it.
 - The Sepolia CRISP deployment uses a mock compute verifier; data availability is Avail Turing, bridged by VectorX.
 
 ## Current Sepolia deployment

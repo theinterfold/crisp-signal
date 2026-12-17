@@ -4,6 +4,8 @@ import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import { contentSecurityPolicy } from './src/csp'
+import { DEFAULT_HOSTS } from './src/networkDefaults'
 import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './src/networkEnv'
 
 // bb.js proves with SharedArrayBuffer, which browsers only expose to cross-origin isolated pages.
@@ -50,8 +52,10 @@ function apiFunctions(): Plugin {
             res.statusCode = 405
             return res.end()
           }
+          const headers = new Headers()
+          for (const [name, value] of Object.entries(req.headers)) if (typeof value === 'string') headers.set(name, value)
           const response: Response = await POST(
-            new Request('http://localhost/api/pin', { method: 'POST', body: Buffer.concat(chunks) }),
+            new Request(`http://${req.headers.host ?? 'localhost'}/api/pin`, { method: 'POST', headers, body: Buffer.concat(chunks) }),
           )
           res.statusCode = response.status
           res.setHeader('Content-Type', response.headers.get('Content-Type') ?? 'application/json')
@@ -85,6 +89,32 @@ function requireNetworkEnv(): Plugin {
   }
 }
 
+/**
+ * Puts the build's Content-Security-Policy (`src/csp.ts`) first in the page. It uses the hosts the build is configured with, the same
+ * defaults and overrides `config.ts` reads. Not applied under `vite dev` or `vite preview`, whose hot reload and source maps need eval.
+ */
+function contentSecurityPolicyTag(): Plugin {
+  let mode = 'production'
+  return {
+    name: 'crisp-signal-csp',
+    apply: 'build',
+    configResolved: (config) => void (mode = config.mode),
+    transformIndexHtml: {
+      order: 'pre',
+      handler() {
+        const env = loadEnv(mode, process.cwd(), 'VITE_')
+        const mainnet = parseNetwork(env.VITE_NETWORK) === 'mainnet'
+        const crispServer = mainnet ? env.VITE_MAINNET_CRISP_SERVER_URL : env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer
+        const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
+        const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
+        const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
+        const content = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway })
+        return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' }]
+      },
+    },
+  }
+}
+
 export default defineConfig({
   define: { global: 'globalThis' },
   optimizeDeps: {
@@ -107,7 +137,7 @@ export default defineConfig({
   worker: { format: 'es' },
   // esnext keeps top-level await native; the SDK's wasm loaders rely on it.
   build: { target: 'esnext' },
-  plugins: [requireNetworkEnv(), react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
+  plugins: [requireNetworkEnv(), contentSecurityPolicyTag(), react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
   server: { port: 5180, headers: isolation },
   preview: { port: 5180, headers: isolation },
 })

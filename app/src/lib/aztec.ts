@@ -9,7 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { getAddress, hexToBigInt, isAddress, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
-import { AZTEC_NODE_URL, BOARD_ADDRESS, CRISP_SERVER_URL } from '../config'
+import { AZTEC_NODE_URL, BOARD_ADDRESS, CRISP_SERVER_URL, PINNED_DEPLOYMENT } from '../config'
+import { assertPinnedAztecContract, assertPinnedProgram } from './deployment'
 import { crispAztecProgramAbi, crispSignalAztecAbi } from './abi'
 import { publicClient } from './chain'
 import { ACCOUNT_KEY, slotKeyKey } from './backup'
@@ -53,15 +54,17 @@ export type Deployment = {
 
 let deploymentPromise: Promise<Deployment> | undefined
 
-/** The L1 program the board requests rounds from, and the Aztec contract that program is wired to. */
+/** The L1 program the board requests rounds from, and the Aztec contract that program is wired to (both equal the build's pins on mainnet). */
 export function loadDeployment(): Promise<Deployment> {
   deploymentPromise ??= (async () => {
     const program = await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'CRISP_PROGRAM' })
+    assertPinnedProgram(program, PINNED_DEPLOYMENT)
     const [interfold, l2Program] = await Promise.all([
       publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'interfold' }),
       publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'l2Program' }),
     ])
     if (hexToBigInt(l2Program) === 0n) throw new Error('The CRISP program on Ethereum is not wired to an Aztec contract yet.')
+    assertPinnedAztecContract(l2Program, PINNED_DEPLOYMENT)
     return { program, interfold, aztecContract: l2Program }
   })()
   deploymentPromise.catch(() => (deploymentPromise = undefined))
@@ -342,7 +345,7 @@ export function getClient(): Promise<CrispAztec> {
 // The CRISP server in Aztec mode
 // ---------------------------------------------------------------------------------------------------------------
 
-/** What the server is wired to; the voter relies on it for the availability signer, so it is checked against L1. */
+/** What the server is wired to; the voter relies on it for the availability signer, so it is checked against L1 (and, on mainnet, the build's pins). */
 export async function loadServerConfig() {
   const [{ getRemoteInputConfig }, deployment] = await Promise.all([loadSdk(), loadDeployment()])
   const config = await getRemoteInputConfig(CRISP_SERVER_URL)

@@ -76,6 +76,11 @@ logs them (nor the account or the ticket id), but that is a promise of the opera
 account is fresh and the ticket names only it, so tickets link nothing by themselves. Mitigation, not built yet: an OHTTP relay between
 the app and the server. The same text is in the About page's limits (`app/src/pages/About.tsx`).
 
+The **Aztec node provider** (`aztec-mainnet.drpc.org` by default; `VITE_MAINNET_AZTEC_NODE_URL`) has the same linkage: every registration and
+cast goes through it, from the voter's IP, and the registered slot and the slot an input writes are public on Aztec, so the provider can
+also tell an input for the sender's own slot from a mask. The Ethereum endpoint, the IPFS gateway and the ZKPassport relay see the voter's
+IP too, for the reads and the passport request they serve.
+
 ## Operating
 
 Keys, the Fee Juice float, top-up cadence and alerts are the CRISP server's and the FPC's runbook (crisp repo,

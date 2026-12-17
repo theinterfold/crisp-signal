@@ -1,6 +1,7 @@
 import type { CompressedProofResult } from '@crisp-e3/aztec/passport'
 import type { ProofResult } from '@zkpassport/sdk'
 import { isHex } from 'viem'
+import { IS_MAINNET } from '../config'
 import { NationalityMode, type PollRules } from './polls'
 
 /** The ZKPassport circuits release the Aztec contract verifies, from its packed `zkpassport_version` (three 16-bit numbers from bit 240). */
@@ -143,6 +144,10 @@ export async function requestPassportProof(
   { domain, scope, rules, validitySeconds, purpose, aztecAddress, aztecNetwork, expected, onProof }: PassportRequestArgs,
   events: PassportRequestEvents,
 ): Promise<PassportRequest> {
+  // Dev mode makes the SDK accept ZKPassport's mock documents, which anyone can generate. A mainnet build never asks for it, whatever
+  // L1 data (a lying endpoint, a poll created before the board was fixed) says about the poll.
+  if (IS_MAINNET && rules.allowMockDocuments) throw new Error('This poll accepts test documents, which this network never does. Do not register for it.')
+  const devMode = !IS_MAINNET && rules.allowMockDocuments
   // The SDK and its prover dependencies are large; only voters who verify download them.
   keepBbCache()
   const [{ ZKPassport, NullifierType }, { getProofData }, qrcode] = await Promise.all([import('@zkpassport/sdk'), import('@zkpassport/utils'), import('qrcode')])
@@ -152,7 +157,7 @@ export async function requestPassportProof(
     purpose,
     scope,
     mode: 'compressed',
-    devMode: rules.allowMockDocuments,
+    devMode,
     validity: validitySeconds,
     uniqueIdentifierType: NullifierType.NON_SALTED,
   })

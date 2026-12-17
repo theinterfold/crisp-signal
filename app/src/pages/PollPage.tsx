@@ -6,6 +6,7 @@ import { BOARD_ADDRESS } from '../config'
 import { countryNames, eligibilityChips, errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
+import { labelsProblemOf } from '../lib/metadata'
 import { phaseOf, type Phase } from '../lib/phase'
 import { NationalityMode, usePoll, useRulesCheck, type Poll } from '../lib/polls'
 import { Notice, PhaseBadge, Results } from '../components/PollBits'
@@ -58,6 +59,7 @@ export function PollPage() {
   const options = metadata.data?.options ?? Array.from({ length: p.numOptions }, (_, i) => `Option ${i + 1}`)
   const title = metadata.data?.title ?? `Poll #${p.id}`
   const optionMismatch = metadata.data && metadata.data.options.length !== p.numOptions
+  const labelsProblem = labelsProblemOf(metadata, p.numOptions)
 
   return (
     <>
@@ -126,7 +128,7 @@ export function PollPage() {
               <h2>Vote</h2>
               <span className="eyebrow">{p.aztec ? `${p.aztec.members.length} verified` : ''}</span>
             </div>
-            <VotePanel key={p.e3Id.toString()} poll={p} phase={phase} options={options} title={title} />
+            <VotePanel key={p.e3Id.toString()} poll={p} phase={phase} options={options} title={title} labelsProblem={labelsProblem} />
           </section>
           {phase === 'failed' && (
             <Suspense fallback={null}>

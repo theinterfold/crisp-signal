@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeAbiParameters, type Address } from 'viem'
-import { BOARD_ADDRESS, INTERFOLD_ADDRESS, IS_MAINNET } from '../config'
+import { BOARD_ADDRESS, INTERFOLD_ADDRESS, IS_MAINNET, PINNED_DEPLOYMENT } from '../config'
+import { assertPinnedProgram } from './deployment'
 import { crispAztecProgramAbi, crispSignalAztecAbi, E3Stage, interfoldAbi } from './abi'
 import { loadPassportSdk, loadRound, type RoundTxs } from './aztec'
 import { publicClient } from './chain'
@@ -191,6 +192,7 @@ async function hydrateOne(id: bigint, p: BoardPoll, withAztec: boolean): Promise
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3', args: [p.e3Id] }),
   ])
   const program = e3.e3Program
+  assertPinnedProgram(program, PINNED_DEPLOYMENT)
   const { numOptions, rules } = decodeRules(e3.customParams)
   const [round, tally, aztec] = await Promise.all([
     publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'getRound', args: [p.e3Id] }),

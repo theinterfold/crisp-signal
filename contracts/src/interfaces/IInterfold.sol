@@ -50,6 +50,9 @@ interface IInterfold {
     function feeToken() external view returns (IERC20);
 
     function e3RefundManager() external view returns (address);
+
+    /// @dev `IInterfold.E3Stage`: 5 is `Complete`.
+    function getE3Stage(uint256 e3Id) external view returns (uint8);
 }
 
 /// @notice The requester side of the Interfold refund manager.

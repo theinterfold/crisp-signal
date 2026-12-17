@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Address } from 'viem'
 import { Link } from 'react-router-dom'
@@ -7,6 +7,7 @@ import type { ProofStage } from '@crisp-e3/sdk'
 import { slotKeys } from '../lib/aztec'
 import { exportSecrets, importSecrets } from '../lib/backup'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
+import { ciphertexts } from '../lib/ciphertexts'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import type { Poll } from '../lib/polls'
@@ -115,7 +116,23 @@ function BlockerNotice({ blocker }: { blocker: BallotBlocker }) {
   return <Notice tone="warning">{blocker.message}</Notice>
 }
 
-export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: Phase; options: string[]; title: string }) {
+const RANDOM_MASK_WARNING =
+  "Mask a random voter?\n\nIt covers them, but their next ballot (their first, or a change of vote) must build on your mask. Until the CRISP server can serve it, or Aztec has proven its epoch (one to two hours), they may be unable to vote. Avoid this near the close of voting."
+
+export function VotePanel({
+  poll,
+  phase,
+  options,
+  title,
+  labelsProblem,
+}: {
+  poll: Poll
+  phase: Phase
+  options: string[]
+  title: string
+  /** Why the option labels cannot be relied on (unverified, or not one per option): no ballot, vote or mask, is made until they can. */
+  labelsProblem?: string
+}) {
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<number>()
   const [running, setRunning] = useState<{ kind: InputKind; progress: VoteProgress }>()
@@ -137,6 +154,13 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
   // Why a ballot of this poll's parameter set cannot be proved in this browser (no circuits, or too little memory for the secure set).
   const blocker = ballotBlocker(poll.paramSet)
   const closed = ['tallying', 'decrypting', 'final', 'failed', 'stalled', 'no-ballots'].includes(phase)
+  // What stops a ballot or mask (registration does not depend on the labels).
+  const castBlocker: BallotBlocker | undefined = blocker ?? (labelsProblem ? { message: labelsProblem } : undefined)
+
+  // A closed poll takes no more inputs: nothing kept in this browser can extend a slot any more.
+  useEffect(() => {
+    if (closed) void ciphertexts.clear(poll.e3Id)
+  }, [closed, poll.e3Id])
 
   async function submit(kind: InputKind, target: Address, ballot: BallotKind) {
     setError(undefined)
@@ -195,6 +219,8 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
         if (!slot) throw new Error('This browser holds no registered slot for this poll.')
         address = slot
       } else {
+        // A mask on another voter's slot makes their next ballot build on yours: say so before it is sent.
+        if (!window.confirm(RANDOM_MASK_WARNING)) return
         address = randomRegistrant(members)
       }
     } catch (e) {
@@ -259,7 +285,7 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
               <button
                 key={i}
                 className={`choice ${choice === i ? 'selected' : ''}`}
-                disabled={!isRegistered || phase !== 'open' || busy || Boolean(blocker)}
+                disabled={!isRegistered || phase !== 'open' || busy || Boolean(castBlocker)}
                 onClick={() => setChoice(i)}
               >
                 <span className="radio" />
@@ -269,13 +295,13 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             ))}
             {phase === 'preparing' && <Notice>The committee is still generating this poll's key, or the keeper has not yet relayed it to Aztec. Voting opens once it is there.</Notice>}
             {phase === 'scheduled' && <Notice>Voting opens {formatDate(poll.opensAt)}.</Notice>}
-            {phase === 'open' && !isRegistered && !blocker && <Notice>Verify your ID first; then choose an option.</Notice>}
-            {phase === 'open' && isRegistered && blocker && <BlockerNotice blocker={blocker} />}
+            {phase === 'open' && !isRegistered && !castBlocker && <Notice>Verify your ID first; then choose an option.</Notice>}
+            {phase === 'open' && isRegistered && castBlocker && <BlockerNotice blocker={castBlocker} />}
             {running?.kind === 'vote' && <Progress kind="vote" progress={running.progress} />}
             {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
             <button
               className="btn brand block"
-              disabled={choice === undefined || !isRegistered || phase !== 'open' || busy || Boolean(blocker)}
+              disabled={choice === undefined || !isRegistered || phase !== 'open' || busy || Boolean(castBlocker)}
               onClick={vote}
             >
               {running?.kind === 'vote' ? 'Casting ballot…' : 'Encrypt and cast vote'}
@@ -300,6 +326,11 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
               on Aztec it looks exactly like a vote or a re-vote, so nobody can reliably prove from the chain how a
               voter ultimately voted. Masking a random voter gives them cover; masking your own slot covers your own activity.
             </p>
+            <p className="muted small">
+              <strong>Masking a random voter can delay them:</strong> their next ballot has to build on your mask, so it waits until the
+              mask's bytes can be fetched (from the CRISP server, or, if it cannot serve them yet, until Aztec has proven the epoch: one to
+              two hours). Do not use it near the close of voting. Masking your own slot never delays anyone.
+            </p>
             {maskReceipt && running?.kind !== 'mask' && (
               <Notice tone="success">
                 Mask submitted {formatDate(Math.floor(maskReceipt.at / 1000))}.
@@ -309,10 +340,10 @@ export function VotePanel({ poll, phase, options, title }: { poll: Poll; phase: 
             {running?.kind === 'mask' && <Progress kind="mask" progress={running.progress} />}
             {error?.kind === 'mask' && <Notice tone="error">{error.message}</Notice>}
             <div className="row">
-              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(blocker) || members.length === 0} onClick={() => mask('random')}>
+              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(castBlocker) || members.length === 0} onClick={() => mask('random')}>
                 Mask a random voter
               </button>
-              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(blocker)} onClick={() => mask('self')}>
+              <button className="btn secondary sm" disabled={busy || !isRegistered || Boolean(castBlocker)} onClick={() => mask('self')}>
                 Mask my own slot
               </button>
             </div>

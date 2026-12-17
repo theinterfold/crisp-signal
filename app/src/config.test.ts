@@ -10,6 +10,14 @@ async function loadConfig(env: Record<string, string>) {
   return import('./config')
 }
 
+const PROGRAM = '0x3ca77E5dAAE6326b40fd5eF1Af32a83383D1fadf'
+const AZTEC = `0x${'0a1b2c3d'.repeat(8)}`
+const stubMainnetPins = () => {
+  vi.stubEnv('VITE_MAINNET_CRISP_PROGRAM_ADDRESS', PROGRAM)
+  vi.stubEnv('VITE_MAINNET_CRISP_AZTEC_ADDRESS', AZTEC)
+  vi.stubEnv('VITE_MAINNET_L1_RPC_URL', 'https://ethereum-rpc.publicnode.com/')
+}
+
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.resetModules()
@@ -54,11 +62,52 @@ describe('config', () => {
     vi.stubEnv('VITE_MAINNET_BOARD_ADDRESS', '0x9a4cFc4df48328c5c7212C88984BD75D8281A869')
     vi.stubEnv('VITE_MAINNET_CRISP_SERVER_URL', 'https://crisp.example.org/aztec')
     vi.stubEnv('VITE_MAINNET_ZKPASSPORT_DOMAIN', 'poll.example.org')
+    stubMainnetPins()
     vi.stubEnv('VITE_FEE_FPC_ADDRESS', FPC)
     vi.stubEnv('VITE_MAINNET_FEE_FPC_ADDRESS', '')
     await expect(import('./config')).rejects.toThrow(/VITE_MAINNET_FEE_FPC_ADDRESS/)
     vi.resetModules()
     vi.stubEnv('VITE_MAINNET_FEE_FPC_ADDRESS', `0x${'cd'.repeat(32)}`)
     expect((await import('./config')).FEE_FPC_ADDRESS).toBe(`0x${'cd'.repeat(32)}`)
+  })
+
+  it('mainnet pins the program and the Aztec contract and reads Ethereum from its own endpoint, not through the CRISP server', async () => {
+    vi.resetModules()
+    vi.stubEnv('VITE_NETWORK', 'mainnet')
+    vi.stubEnv('VITE_MAINNET_BOARD_ADDRESS', '0x9a4cFc4df48328c5c7212C88984BD75D8281A869')
+    vi.stubEnv('VITE_MAINNET_CRISP_SERVER_URL', 'https://crisp.example.org/aztec')
+    vi.stubEnv('VITE_MAINNET_ZKPASSPORT_DOMAIN', 'poll.example.org')
+    vi.stubEnv('VITE_MAINNET_FEE_FPC_ADDRESS', `0x${'cd'.repeat(32)}`)
+    stubMainnetPins()
+    const config = await import('./config')
+    expect(config.PINNED_DEPLOYMENT).toEqual({ program: PROGRAM, aztecContract: AZTEC })
+    expect(config.RPC_URL).toBe('https://ethereum-rpc.publicnode.com')
+    expect(config.RPC_URL).not.toContain('crisp.example.org')
+  })
+
+  it('mainnet refuses to load without a pin or the independent endpoint', async () => {
+    for (const missing of ['VITE_MAINNET_CRISP_PROGRAM_ADDRESS', 'VITE_MAINNET_CRISP_AZTEC_ADDRESS', 'VITE_MAINNET_L1_RPC_URL']) {
+      vi.resetModules()
+      vi.stubEnv('VITE_NETWORK', 'mainnet')
+      vi.stubEnv('VITE_MAINNET_BOARD_ADDRESS', '0x9a4cFc4df48328c5c7212C88984BD75D8281A869')
+      vi.stubEnv('VITE_MAINNET_CRISP_SERVER_URL', 'https://crisp.example.org/aztec')
+      vi.stubEnv('VITE_MAINNET_ZKPASSPORT_DOMAIN', 'poll.example.org')
+      vi.stubEnv('VITE_MAINNET_FEE_FPC_ADDRESS', `0x${'cd'.repeat(32)}`)
+      stubMainnetPins()
+      vi.stubEnv(missing, '')
+      await expect(import('./config')).rejects.toThrow(new RegExp(`${missing} is not set`))
+    }
+  })
+
+  it('testnet pins nothing', async () => {
+    expect((await loadConfig({})).PINNED_DEPLOYMENT).toBeUndefined()
+  })
+
+  it('connects only to hosts the build\'s Content-Security-Policy allows (the defaults are the ones it is built from)', async () => {
+    const { contentSecurityPolicy } = await import('./csp')
+    const { DEFAULT_HOSTS } = await import('./networkDefaults')
+    const config = await loadConfig({})
+    const connect = contentSecurityPolicy({ crispServer: DEFAULT_HOSTS.testnetCrispServer, aztecNode: DEFAULT_HOSTS.testnetAztecNode, ipfsGateway: DEFAULT_HOSTS.ipfsGateway }).split('; ').find((d) => d.startsWith('connect-src'))!
+    for (const url of [config.CRISP_SERVER_URL, config.RPC_URL, config.AZTEC_NODE_URL, config.IPFS_GATEWAY]) expect(connect).toContain(new URL(url).origin)
   })
 })

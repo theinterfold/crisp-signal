@@ -1,12 +1,13 @@
 import type { ProofStage, SlotHead } from '@crisp-e3/sdk'
 import type { CastArguments, Census, InputAttestation } from '@crisp-e3/aztec'
 import type { CompressedProofResult, CrispAztec } from '@crisp-e3/aztec/passport'
-import { bytesToHex, hexToBytes, keccak256, recoverAddress, type Address, type Hex } from 'viem'
+import { bytesToHex, getAddress, hexToBytes, keccak256, recoverAddress, type Address, type Hex } from 'viem'
 import { sign } from 'viem/accounts'
 import { CHAIN, CRISP_SERVER_URL, INTERFOLD_ADDRESS, RPC_URL } from '../config'
 import { interfoldAbi } from './abi'
 import { createTransactionAccount, getClient, invalidateLogs, loadCrispSdk, loadDeployment, loadSdk, loadServerConfig, slotKeys, type TransactionAccount } from './aztec'
 import { stagingCounterKey } from './backup'
+import { ciphertexts } from './ciphertexts'
 import { ensureCircuits, releaseBallotProver } from './circuits'
 import { isTicketSpent } from './heldTicket'
 import { assertDeployedForPreset, readDeployedVkHashes, type DeployedVkHashes } from './vkHashes'
@@ -34,26 +35,36 @@ async function committeeKey(e3Id: bigint, commitment: Hex): Promise<Uint8Array> 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Ciphertexts this browser staged. A re-vote extends the slot's head, whose bytes only the voter (and, once an Aztec epoch
-// is proven, the server) holds: keeping them here lets a voter change their vote straight away.
+// The slot's head. A new input extends the head of its slot, so its bytes are needed: they are fetched from the server by their hash
+// (every time, see `resolveHead`), with this browser's own copy (`ciphertexts.ts`) as the fallback.
 // ---------------------------------------------------------------------------------------------------------------
 
-const ciphertextKey = (e3Id: bigint, hash: Hex) => `crisp-signal:ciphertext:v1:${e3Id}:${hash}`
+/** A secure-8192 ciphertext is 368,666 bytes (README); the server never sends more than a round's object limit. */
+const MAX_CIPHERTEXT_BYTES = 1024 * 1024
 
-export const ciphertexts = {
-  get: (e3Id: bigint, hash: Hex): Uint8Array | undefined => {
-    const stored = localStorage.getItem(ciphertextKey(e3Id, hash))
-    return stored ? hexToBytes(stored as Hex) : undefined
-  },
-  set: (e3Id: bigint, ciphertext: Uint8Array) => {
-    const hash = keccak256(ciphertext)
-    try {
-      localStorage.setItem(ciphertextKey(e3Id, hash), bytesToHex(ciphertext))
-    } catch (error) {
-      // A full storage only costs the shortcut: the server can serve the head once its epoch is proven.
-      console.warn('Could not keep the ciphertext for re-votes', error)
+/**
+ * The bytes of an input the server staged and attested, by their keccak256, whether or not Aztec has proven their epoch yet: every
+ * voter, not only the one who staged them, can then extend the slot at once.
+ *
+ * INTEGRATION POINT (CRISP server): this asks the existing hash-addressed route `GET /availability/objects/{hash}`. That route reads
+ * the server's availability objects and external outputs, not the staged inputs, so until the server's change that serves staged bytes
+ * by hash (CRISP, audit H-2) lands it answers 404 and the caller falls back. If the route is named differently there, change the URL
+ * here and nothing else. The bytes are checked against the hash, so the server is not trusted for them.
+ */
+async function fetchStagedCiphertext(e3Id: bigint, hash: Hex): Promise<Uint8Array | undefined> {
+  try {
+    const res = await fetch(`${CRISP_SERVER_URL}/availability/objects/${hash}?e3_id=${e3Id}`, { headers: { Accept: 'application/octet-stream' } })
+    if (!res.ok) return undefined
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    if (bytes.length > MAX_CIPHERTEXT_BYTES || keccak256(bytes) !== hash) {
+      console.warn('The CRISP server returned bytes that are not the staged input', hash)
+      return undefined
     }
-  },
+    return bytes
+  } catch (error) {
+    console.warn('Could not fetch the staged input from the CRISP server', error)
+    return undefined
+  }
 }
 
 /**
@@ -76,13 +87,19 @@ async function resolveHead(client: CrispAztec, e3Id: bigint, slot: Address): Pro
   const { CrispSDK } = await loadCrispSdk()
   const { logs, index } = await slotLogs(client, e3Id, slot)
   if (index === undefined) return undefined
-  const entry = logs.find((log) => log.index === index)!
+  const hash = logs.find((log) => log.index === index)!.encryptedVoteHash
 
-  const local = ciphertexts.get(e3Id, entry.encryptedVoteHash)
-  if (local && keccak256(local) === entry.encryptedVoteHash) return { ciphertext: local, index }
+  // One request for every input, whoever staged it and whatever this browser holds: a request made only when the head is someone
+  // else's would tell the server a mask or a vote over a mask from a re-vote. This browser's copy is the fallback, not the shortcut.
+  const staged = await fetchStagedCiphertext(e3Id, hash)
+  if (staged) return { ciphertext: staged, index }
+  const local = await ciphertexts.get(e3Id, hash)
+  if (local) return { ciphertext: local, index }
 
+  // Only reached when the server does not serve staged bytes by hash (yet) and this browser did not stage the head: the server's own
+  // index of proven heads, which has the bytes once the epoch is proven.
   const head = await new CrispSDK(CRISP_SERVER_URL).getPreviousCiphertext(e3Id, slot)
-  if (!head || head.index !== index || keccak256(head.ciphertext) !== entry.encryptedVoteHash) {
+  if (!head || head.index !== index || keccak256(head.ciphertext) !== hash) {
     throw new Error(
       "This slot's latest ballot is on Aztec, but the CRISP server cannot serve it yet: it reads Aztec once an epoch is proven, " +
         'about one to two hours after the ballot. Try again later.',
@@ -380,7 +397,9 @@ export type SubmittedBallot = { txHash: string; head: HeadStatus }
  * Encrypts a ballot to the poll's committee key, proves it in the browser, has the CRISP server stage the ciphertext and attest its
  * availability, and sends `cast` to the Aztec contract from this browser's account (fees paid by the SponsoredFPC).
  *
- * Votes and masks take the same requests in the same order, so the server cannot tell them apart by the traffic.
+ * Votes and masks take the same requests in the same order (the head is always asked for by its hash, see `resolveHead`), so the
+ * server cannot tell them apart by the traffic. [INTERIM: until the server serves staged bytes by hash, a head this browser did not
+ * stage falls back to `state/previous-ciphertext`, a request a re-vote on one's own slot does not make.]
  *
  * Another input can land on the slot between reading its head and `cast`; the contract then reverts (`parent is not the slot head`)
  * instead of committing a ballot the tally would drop. The head is read again, the ballot proved again and sent again, a few times.
@@ -405,6 +424,7 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3', args: [e3Id] }),
     clientReady.then(readDeployedVkHashes),
   ])
+  if (getAddress(e3.e3Program) !== deployment.program) throw new Error("This poll's round is run by another CRISP program than the board's. Do not vote in it.")
   const round = await client.getRound(e3Id)
   if (!round) throw new Error('The round is not open on Aztec yet.')
   const committeeKeyCommitment = await client.getCommitteeKey(e3Id)
@@ -458,7 +478,7 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
       const { client: sender, pay } = (await createTransactionAccount()).transaction()
       await pay({ kind: 'cast', e3Id, tag: stagingTag })
       // Kept before the send: a transaction reported dropped may still land, and a re-vote needs these bytes whenever it does.
-      ciphertexts.set(e3Id, args.encryptedVote)
+      await ciphertexts.set(e3Id, args.encryptedVote)
       try {
         const result = await sender.cast(args)
         return { txHash: result.txHash, args }
@@ -481,6 +501,8 @@ export async function submitBallot({ e3Id, slot, numOptions, ballot, knownMember
   invalidateLogs()
   onProgress({ step: 'sending', detail: 'Included on Aztec: checking it against the slot head' })
   const head = await confirmHead(client, e3Id, slot, sent.args.encryptedVoteHash)
+  // Only the poll's newest input of this browser is kept; one that another input already extended is of no use to anybody.
+  await ciphertexts.keepOnly(e3Id, head === 'superseded' ? undefined : sent.args.encryptedVoteHash)
   onProgress({ step: 'done', detail: 'Included on Aztec' })
   return { txHash: sent.txHash, head }
 }
