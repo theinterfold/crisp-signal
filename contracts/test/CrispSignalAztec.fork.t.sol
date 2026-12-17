@@ -45,7 +45,7 @@ contract CrispSignalAztecForkTest is Test {
     }
 
     function _request() internal view returns (CrispSignalAztec.PollRequest memory r) {
-        r.metadataCid = "bafkreidemo";
+        r.metadataCid = "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4";
         r.numOptions = 3;
         // Key setup worst case plus the key deadline: start well after the request.
         r.inputWindow = [block.timestamp + 6 hours, block.timestamp + 6 hours + 1 days];
