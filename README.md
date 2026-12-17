@@ -117,6 +117,24 @@ the board to decide whether the create page offers the option (the Sepolia board
 allows mocks). Registration takes a poll's eligibility from the round on Aztec (`get_round`), refusing a poll whose round differs from what
 Ethereum announced.
 
+**Poll details.** `createPoll` accepts only a metadata CID the web app can check against what a gateway returns: CIDv1, base32, `raw` codec,
+sha2-256 (`bafkrei…`, 59 characters, canonical encoding, what Pinata gives these documents). Any other form reverts with
+`InvalidMetadataCid`, so no poll can exist whose labels the app would refuse to show (and so refuse to take a ballot for).
+
+**Refunds.** The board is the E3's requester, so a failed poll's refund and, in a rare edge case, a payment Interfold sends straight to the
+requester (a round that completes with no active committee node left) reach the board, not the creator. At `createPoll` the board stores
+the refund manager Interfold snapshotted for the E3 (`refundManagerOf(pollId)`), the ciphernode registry that holds its committee (`registryOf(pollId)`), the fee paid (`feePaid(pollId)`) and the most Interfold
+can pay the requester directly (`directPaymentCap(pollId)`: the fee less the flat randomness fee Interfold's treasury keeps, read from
+`getPricingConfig()` in the request's own transaction, or the whole fee if that struct has another shape), so `claimRefund` works even if
+the DAO later replaces the Interfold's refund manager. `recoverDirectPayment(pollId)` lets the creator take that direct payment: only for a
+`Complete` E3 whose committee has **no active node** in the registry stored for the poll, so a registry the DAO replaces later changes nothing (a round that paid its nodes never paid the requester, so a normally
+completed poll is refused with `CommitteeNotEmpty`), at most `directPaymentCap - returned` (`returned` counts refunds already forwarded),
+never more than the board's balance. Two polls that both qualify are both made whole, each for the exact amount Interfold paid for it.
+The board cannot see the transfer itself, so one case it cannot rule out: every remaining member of a committee expelled *after* a normal
+settlement would make that poll qualify, and its creator could take up to the cap from a stray that belongs to another poll. Boards deployed before
+this change keep `claimRefund`, which asks the Interfold's *current* refund manager (so a replaced manager strands a failed poll's refund),
+and have no stored manager, `feePaid`, `directPaymentCap`, `recoverDirectPayment` or CID check.
+
 Deploy (needs a funded key and the Aztec CRISP program of the network). The script picks the Interfold and the flag from the chain:
 Sepolia gets the Sepolia Interfold and `allowMockDocuments = true`, Ethereum mainnet gets the mainnet Interfold and `false`, any other chain
 is refused.

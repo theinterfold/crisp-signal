@@ -21,7 +21,7 @@ contract CrispSignalAztecTest is Test {
     }
 
     function _request(uint256 maxFee) internal view returns (CrispSignalAztec.PollRequest memory r) {
-        r.metadataCid = "bafkreidemo";
+        r.metadataCid = "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4";
         r.numOptions = 3;
         r.inputWindow = [block.timestamp + 3600, block.timestamp + 90_000];
         r.committeeSize = IInterfold.CommitteeSize.Micro;
@@ -44,7 +44,7 @@ contract CrispSignalAztecTest is Test {
         CrispSignalAztec.Poll memory poll = board.getPoll(pollId);
         assertEq(poll.e3Id, e3Id);
         assertEq(poll.creator, creator);
-        assertEq(poll.metadataCid, "bafkreidemo");
+        assertEq(poll.metadataCid, "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m4");
         assertEq(address(poll.feeToken), address(token));
         assertEq(poll.createdAt, block.timestamp);
 
@@ -228,5 +228,27 @@ contract CrispSignalAztecTest is Test {
         assertEq(amount, 40e6);
         assertEq(token.balanceOf(creator), 940e6);
         assertEq(token.balanceOf(address(board)), 0);
+    }
+
+    /// The web app verifies a poll's details against its CID and only knows CIDv1 raw sha2-256: any other form is refused at creation,
+    /// so no poll exists that the app could not be voted on.
+    function test_createPoll_acceptsOnlyACidTheAppCanVerify() public {
+        string[6] memory refused = [
+            "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG", // CIDv0
+            "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", // CIDv1 dag-pb
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m", // one character short
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m5", // non-canonical last character
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2M4", // upper case
+            "bafkreibszmhqwrtbrsict43kypuqqdjbgkhz55s2yehkg6ptkv6fity2m1" // '1' is not base32
+        ];
+        vm.startPrank(creator);
+        token.approve(address(board), type(uint256).max);
+        for (uint256 i = 0; i < refused.length; i++) {
+            CrispSignalAztec.PollRequest memory r = _request(type(uint256).max);
+            r.metadataCid = refused[i];
+            vm.expectRevert(CrispSignalAztec.InvalidMetadataCid.selector);
+            board.createPoll(r);
+        }
+        vm.stopPrank();
     }
 }
