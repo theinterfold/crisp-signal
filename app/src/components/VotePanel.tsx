@@ -5,12 +5,13 @@ import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { invalidateLogs, registeredSlots, slotKeys } from '../lib/aztec'
-import { exportSecrets, restoreBackup, type RestoreSummary } from '../lib/backup'
+import { exportSecrets, restoreBackup } from '../lib/backup'
+import { describeRestore, pollName, pollNumbers, type RestoreNotice } from '../lib/restoreSummary'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { ciphertexts } from '../lib/ciphertexts'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
-import type { Poll } from '../lib/polls'
+import { loadPolls, type Poll } from '../lib/polls'
 import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type HeadStatus, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
 import { ExplorerLink } from './ExplorerLink'
 import { PassportStep } from './PassportStep'
@@ -113,31 +114,16 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
-const polls = (ids: string[]) => `${ids.length === 1 ? 'poll' : 'polls'} ${ids.join(', ')}`
 const registration = (registered: boolean | undefined) => (registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll')
 
 /** The question asked when a backup holds another slot key than this browser for a poll: what the census says of each is what tells them apart. */
-function conflictQuestion(e3Id: string, existing?: boolean, backup?: boolean) {
-  return `Replace this browser's slot key for poll ${e3Id} with the one in the backup?\n\nThe key now in this browser is kept as a replaced copy (in this browser and in backups you download), and a copy of everything this browser holds is downloaded.\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces it. Cancel keeps this browser's key.`
+function conflictQuestion(name: string, existing?: boolean, backup?: boolean) {
+  return `Replace this browser's slot key for ${name} with the one in the backup?\n\nThe key now in this browser is kept as a replaced copy (in this browser and in backups you download), and a copy of everything this browser holds is downloaded.\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces it. Cancel keeps this browser's key.`
 }
 
 /** Asked on top when the replacement would drop a registration for a key the census does not know. */
-function registeredKeyWarning(e3Id: string) {
-  return `Poll ${e3Id}: the key in this browser IS registered and the backup's key is NOT.\n\nReplacing it means this browser can no longer vote in this poll with that registration. A copy of the old key is kept in this browser and downloaded.\n\nReplace it anyway?`
-}
-
-/** What a restore did, and for each poll it brought a key for, whether that key is in the poll's census. */
-function restoreMessage(summary: RestoreSummary, registered: Map<string, boolean | undefined>) {
-  const brought = [...summary.restored, ...summary.replaced]
-  const parts: string[] = []
-  if (brought.length) parts.push(`Restored the slot key of ${polls(brought)}.`)
-  const inCensus = brought.filter((id) => registered.get(id) === true)
-  const notYet = brought.filter((id) => registered.get(id) === false)
-  if (inCensus.length) parts.push(`Registered in ${polls(inCensus)}.`)
-  if (notYet.length) parts.push(`No registration found yet in ${polls(notYet)}.`)
-  if (summary.conflicts.length) parts.push(`Kept this browser's key for ${polls(summary.conflicts)}.`)
-  if (summary.stagingCounters) parts.push(`Updated ${summary.stagingCounters} staging counter(s).`)
-  return parts.join(' ') || 'Nothing to restore: this browser already holds everything in the file.'
+function registeredKeyWarning(name: string) {
+  return `For ${name}, the key in this browser IS registered and the backup's key is NOT.\n\nReplacing it means this browser can no longer vote in this poll with that registration. A copy of the old key is kept in this browser and downloaded.\n\nReplace it anyway?`
 }
 
 /** Why a ballot cannot be made in this browser. */
@@ -191,7 +177,7 @@ export function VotePanel({
   const [voteReceipt, setVoteReceipt] = useState(() => inputReceipt.get('vote', poll.e3Id))
   const [maskReceipt, setMaskReceipt] = useState(() => inputReceipt.get('mask', poll.e3Id))
   const [changing, setChanging] = useState(false)
-  const [restored, setRestored] = useState<string>()
+  const [restored, setRestored] = useState<RestoreNotice>()
   const [maskOpen, setMaskOpen] = useState(false)
   const restoreInput = useRef<HTMLInputElement>(null)
   // Re-render when a registration lands, so the slot key made for it is read again.
@@ -239,20 +225,37 @@ export function VotePanel({
     }
   }
 
+  /** This board's polls by E3 id, to name them by number: the list the app has, or reads (briefly); this poll is always known. */
+  async function boardPolls() {
+    const known = [{ id: poll.id, e3Id: poll.e3Id }]
+    try {
+      const all = await Promise.race([
+        queryClient.fetchQuery({ queryKey: ['polls'], queryFn: loadPolls, staleTime: 60_000 }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The poll list did not load in time.')), 10_000)),
+      ])
+      return pollNumbers([...known, ...all], true)
+    } catch (e) {
+      console.warn('Could not list the board\'s polls', e)
+      return pollNumbers(known, false)
+    }
+  }
+
   async function restore(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     try {
       const text = await file.text()
-      setRestored('Checking the backup…')
+      setRestored({ tone: 'info', text: 'Checking the backup…' })
       invalidateLogs()
+      const numbers = await boardPolls()
       // Never silently replace a key: the voter chooses, shown which of the two the census knows. Cancel (the default) keeps this browser's.
       // Before any key is replaced a copy of what this browser holds is downloaded.
       const summary = await restoreBackup(text, localStorage, {
         decide: async ({ e3Id, existing, backup }) => {
           const [inBrowser, inBackup] = (await registeredSlots(BigInt(e3Id), [slotKeys.address(existing), slotKeys.address(backup)])) ?? []
-          return window.confirm(conflictQuestion(e3Id, inBrowser, inBackup)) && (!(inBrowser === true && inBackup === false) || window.confirm(registeredKeyWarning(e3Id)))
+          const name = pollName(e3Id, numbers)
+          return window.confirm(conflictQuestion(name, inBrowser, inBackup)) && (!(inBrowser === true && inBackup === false) || window.confirm(registeredKeyWarning(name)))
         },
         keepCopy: download,
       })
@@ -263,16 +266,16 @@ export function VotePanel({
       // Courtesy only: the census is public, so say whether each key that came back is registered.
       const registered = new Map<string, boolean | undefined>()
       await Promise.all(
-        [...summary.restored, ...summary.replaced].map(async (id) => {
+        [...summary.restored, ...summary.replaced].filter((id) => numbers.byE3Id.has(id)).map(async (id) => {
           const key = slotKeys.get(BigInt(id))
           registered.set(id, key ? (await registeredSlots(BigInt(id), [slotKeys.address(key)]))?.[0] : undefined)
         }),
       )
-      setRestored(restoreMessage(summary, registered))
+      setRestored(describeRestore(summary, registered, numbers))
       // The slot key is read on every render: this shows the restored registration at once.
       refresh((n) => n + 1)
     } catch (e) {
-      setRestored(errorMessage(e))
+      setRestored({ tone: 'error', text: errorMessage(e) })
     }
   }
 
@@ -431,8 +434,8 @@ export function VotePanel({
           Restore from backup
         </button>
         <input ref={restoreInput} type="file" accept="application/json" hidden tabIndex={-1} onChange={restore} />
-        {restored && <span style={{ display: 'block', marginTop: 6, color: 'var(--ink)' }}>{restored}</span>}
       </p>
+      {restored && <Notice tone={restored.tone}>{restored.text}</Notice>}
     </div>
   )
 }
