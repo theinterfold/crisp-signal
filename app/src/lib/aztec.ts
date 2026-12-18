@@ -14,6 +14,7 @@ import { assertPinnedAztecContract, assertPinnedProgram } from './deployment'
 import { crispAztecProgramAbi, crispSignalAztecAbi } from './abi'
 import { publicClient } from './chain'
 import { ACCOUNT_KEY, slotKeyKey } from './backup'
+import { registeredIn } from './census'
 import { nameNonErrorRejections } from './pxeErrors'
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded'
 import type { FeeSetup, TicketRequest } from './fee'
@@ -171,20 +172,8 @@ export const invalidateLogs = () => {
   logsCache = undefined
 }
 
-/**
- * Which of `slots` are in a poll's census, from the contract's public logs (a slot is an EVM address and the census is public).
- * `undefined` when the logs cannot be read: the answer is a courtesy to a voter restoring a backup, never a gate.
- */
-export async function registeredSlots(e3Id: bigint, slots: Address[]): Promise<boolean[] | undefined> {
-  try {
-    const { members } = await loadRound(e3Id)
-    const census = new Set(members.map((member) => member.toLowerCase()))
-    return slots.map((slot) => census.has(slot.toLowerCase()))
-  } catch (e) {
-    console.warn('Could not check the census of poll', e3Id, e)
-    return undefined
-  }
-}
+/** Which of `slots` are in a poll's census (a slot is an EVM address and the census is public), from the contract's public logs; `undefined` when they cannot be read in time (`census.ts`). */
+export const registeredSlots = (e3Id: bigint, slots: Address[]) => registeredIn(async () => (await loadRound(e3Id)).members, slots)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Browser-persisted secrets: one EVM "slot" key per poll. No Aztec account is kept: every transaction is sent from a fresh one.

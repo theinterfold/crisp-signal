@@ -649,4 +649,8 @@ export const inputReceipt = {
   },
   set: (kind: InputKind, e3Id: bigint, receipt: Omit<InputReceipt, 'at'>) =>
     localStorage.setItem(receiptKey(kind, e3Id), JSON.stringify({ at: Date.now(), ...receipt })),
+  /** Forgets both receipts of a poll: they describe inputs sent with a slot key this browser no longer holds. */
+  clear: (e3Id: bigint) => {
+    for (const kind of ['vote', 'mask'] as const) localStorage.removeItem(receiptKey(kind, e3Id))
+  },
 }
