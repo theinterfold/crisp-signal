@@ -4,18 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccount, useReadContracts, useWriteContract } from 'wagmi'
 import { formatUnits, parseEventLogs, stringToHex, zeroAddress, type Address } from 'viem'
 import { Plus, Trash } from '@phosphor-icons/react'
-import {
-  BOARD_ADDRESS,
-  CHAIN,
-  COMMITTEE_SIZES,
-  COMPUTE_PROVIDER_PARAMS,
-  cryptoConfigId,
-  FAUCET_ADDRESS,
-  FEE_TOKEN,
-  INTERFOLD_ADDRESS,
-  IS_MAINNET,
-  PARAM_SET,
-} from '../config'
+import { BOARD_ADDRESS, CHAIN, COMMITTEE_SIZES, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, FEE_TOKEN, INTERFOLD_ADDRESS, IS_MAINNET, PARAM_SET } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
@@ -332,21 +321,18 @@ export function CreatePollPage() {
 
   return (
     <form onSubmit={submit}>
-      <div className="page-head">
-        <div>
-          <span className="eyebrow">New poll</span>
-          <h1 style={{ marginTop: 8 }}>Create a poll</h1>
-          <p>
-            The question and options are published to IPFS. The Interfold assigns a ciphernode committee that generates a
-            shared encryption key; the ballots stay encrypted, and only the final tally is decrypted.
-          </p>
-        </div>
-      </div>
+      <header className="hero" style={{ paddingBottom: 32 }}>
+        <h1>New poll</h1>
+        <p>Ballots stay encrypted. Only the total is revealed.</p>
+      </header>
 
       <div className="detail-grid">
         <div>
           <section className="card stack">
-            <h2>Question</h2>
+            <div className="card-title" style={{ marginBottom: 0 }}>
+              <h2>Question</h2>
+              <span className="eyebrow">Public on IPFS</span>
+            </div>
             <div className="field">
               <label htmlFor="title">Title</label>
               <input id="title" className="input" maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Should the network adopt proposal 12?" />
@@ -365,20 +351,8 @@ export function CreatePollPage() {
                 {options.map((option, i) => (
                   <div className="option-input" key={i}>
                     <span className="swatch" style={{ background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
-                    <input
-                      className="input"
-                      maxLength={80}
-                      value={option}
-                      aria-label={`Option ${i + 1}`}
-                      onChange={(e) => setOptions(options.map((o, j) => (j === i ? e.target.value : o)))}
-                    />
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      disabled={options.length <= 2}
-                      onClick={() => setOptions(options.filter((_, j) => j !== i))}
-                      aria-label={`Remove option ${i + 1}`}
-                    >
+                    <input className="input" maxLength={80} value={option} aria-label={`Option ${i + 1}`} onChange={(e) => setOptions(options.map((o, j) => (j === i ? e.target.value : o)))} />
+                    <button type="button" className="btn ghost sm" disabled={options.length <= 2} onClick={() => setOptions(options.filter((_, j) => j !== i))} aria-label={`Remove option ${i + 1}`}>
                       <Trash size={16} />
                     </button>
                   </div>
@@ -389,16 +363,12 @@ export function CreatePollPage() {
                   <Plus size={14} weight="bold" /> Add option
                 </button>
               )}
-              <span className="hint">Between 2 and {MAX_OPTIONS} options. Each voter picks one.</span>
+              <span className="hint">2 to {MAX_OPTIONS} options. Each voter picks one.</span>
             </div>
           </section>
 
           <section className="card stack">
             <h2>Who can vote</h2>
-            <p className="muted small">
-              Voters prove these facts about their passport or national ID with ZKPassport. The proof is checked on-chain and
-              admits each document once; it does not reveal the underlying identity document. No Ethereum wallet is needed to vote.
-            </p>
             <div className="field">
               <label htmlFor="age">Minimum age</label>
               <div className="input-group">
@@ -413,7 +383,7 @@ export function CreatePollPage() {
                   style={{ maxWidth: 120 }}
                 />
                 <span className="hint" style={{ alignSelf: 'center' }}>
-                  {minAge === 0 ? 'No age requirement.' : `Voters must be ${minAge} or older.`}
+                  {minAge === 0 ? 'No minimum age' : `Voters must be ${minAge} or older`}
                 </span>
               </div>
             </div>
@@ -435,10 +405,7 @@ export function CreatePollPage() {
               {nationalityMode !== NationalityMode.None && (
                 <>
                   <span className="hint">
-                    {nationalityMode === NationalityMode.In
-                      ? 'Only nationals of the selected countries can vote.'
-                      : 'Nationals of the selected countries cannot vote.'}{' '}
-                    Up to {MAX_COUNTRIES} countries.
+                    {nationalityMode === NationalityMode.In ? 'Only nationals of these countries can vote.' : 'Nationals of these countries cannot vote.'} Up to {MAX_COUNTRIES}.
                   </span>
                   <CountryPicker value={countries} onChange={setCountries} />
                 </>
@@ -449,9 +416,7 @@ export function CreatePollPage() {
                 <input type="checkbox" checked={wantMockDocuments} onChange={(e) => setWantMockDocuments(e.target.checked)} />
                 <span>
                   <strong>Accept ZKPassport mock IDs</strong>
-                  <span className="hint">
-                    For demos and testing only: anyone can generate mock documents. Mock IDs are 18+ and of nationality ZKR.
-                  </span>
+                  <span className="hint">Testing only: anyone can create one. Mock IDs are 18+ and nationality ZKR.</span>
                 </span>
               </label>
             )}
@@ -467,22 +432,18 @@ export function CreatePollPage() {
               <span className={startProblem ? 'hint error' : 'hint'}>
                 {startProblem ??
                   (setup && startDelay < setup.keyReservation
-                    ? `Opens ${when(startDelay)}. The committee key can take up to ${formatDuration(setup.keyReservation)}; ballots are accepted once it is published.`
-                    : `Opens ${when(startDelay)}. The committee generates the poll key before then.`)}
+                    ? `Opens ${when(startDelay)}. Key setup can take up to ${formatDuration(setup.keyReservation)}; voting starts once it is ready.`
+                    : `Opens ${when(startDelay)}.`)}
               </span>
             </div>
             <div className="field">
               <label htmlFor="duration-days">Voting lasts</label>
               <DurationInput id="duration" value={duration} onChange={setDuration} />
               <span className={durationProblem ? 'hint error' : 'hint'}>
-                {durationProblem ??
-                  `Closes ${when(startDelay + duration)}.${latestClose !== undefined ? ` At most ${formatDuration(Math.max(0, latestClose - startDelay))} with this start.` : ''}`}
+                {durationProblem ?? `Closes ${when(startDelay + duration)}.${latestClose !== undefined ? ` At most ${formatDuration(Math.max(0, latestClose - startDelay))} with this start.` : ''}`}
               </span>
             </div>
-            <Notice>
-              Results arrive {RESULT_DELAY} after voting closes: Aztec has to prove the epoch that holds the last ballot before the
-              input root can reach Ethereum, and only then is the tally computed and decrypted.
-            </Notice>
+            <p className="meta">Results arrive {RESULT_DELAY} after voting closes.</p>
             <div className="field">
               <span className="label">Committee</span>
               <div className="segmented">
@@ -499,14 +460,11 @@ export function CreatePollPage() {
           <section className="card stack">
             <div className="spread">
               <h2>Fee</h2>
-              <span className="mono" style={{ fontSize: 20 }}>
+              <span className="mono" style={{ fontSize: 18 }}>
                 {fee.isPending ? '…' : fee.error ? '—' : amount(fee.data)}
               </span>
             </div>
-            <p className="muted small">
-              Paid once by the poll creator to the Interfold for the committee, compute and decryption. Refunded in part
-              if the round fails.
-            </p>
+            <p className="meta">Paid to the Interfold for the committee and compute. Partly refunded if the round fails.</p>
             {fee.error && <Notice tone="error">Could not quote the fee: {errorMessage(fee.error)}</Notice>}
             {setupRead.error && <Notice tone="error">Could not read the board: {errorMessage(setupRead.error)}</Notice>}
             {address && (
@@ -527,7 +485,6 @@ export function CreatePollPage() {
                 )}
               </Notice>
             )}
-            <hr className="divider" style={{ margin: '4px 0' }} />
             {!address && <Notice>Connect a wallet to create a poll.</Notice>}
             {wrongChain && <Notice tone="warning">Switch your wallet to {CHAIN.name}.</Notice>}
             {address && problems.length > 0 && (
@@ -538,11 +495,7 @@ export function CreatePollPage() {
               </Notice>
             )}
             {error && <Notice tone="error">{error}</Notice>}
-            <button
-              type="submit"
-              className="btn brand block"
-              disabled={!address || Boolean(wrongChain) || busy || problems.length > 0 || insufficient || !fee.data}
-            >
+            <button type="submit" className="btn brand block" disabled={!address || Boolean(wrongChain) || busy || problems.length > 0 || insufficient || !fee.data}>
               {busy ? (
                 <>
                   <span className="spinner" /> {STEP_LABEL[step]}

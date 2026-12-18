@@ -26,22 +26,22 @@ const percent = (value: bigint, total: bigint) => (total === 0n ? 0 : Number((va
 
 export function Results({ options, tally }: { options: string[]; tally: bigint[] }) {
   const total = tally.reduce((a, b) => a + b, 0n)
+  const top = tally.reduce((a, b) => (b > a ? b : a), 0n)
+  const unique = top > 0n && tally.filter((v) => v === top).length === 1
   return (
     <div>
       {tally.map((votes, i) => (
         <div className="result" key={i}>
-          <div className="result-head">
-            <span className="row">
-              <span className="swatch" style={{ background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
-              {options[i] ?? `Option ${i + 1}`}
-            </span>
-            <span className="num">
-              {votes.toString()} · {percent(votes, total).toFixed(1)}%
-            </span>
-          </div>
+          <span className={`result-head${unique && votes === top ? ' lead' : ''}`}>
+            <span className="swatch" style={{ background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
+            {options[i] ?? `Option ${i + 1}`}
+          </span>
           <div className="bar">
             <span style={{ width: `${percent(votes, total)}%`, background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
           </div>
+          <span className="num">
+            {votes.toString()} · {percent(votes, total).toFixed(1)}%
+          </span>
         </div>
       ))}
     </div>
