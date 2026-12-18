@@ -64,10 +64,10 @@ export function ballotBlocker(paramSet: number, device: Device = currentDevice()
   if (preset !== 'secure-8192') return undefined
   const need = `Voting on this poll needs a desktop browser: its ballots need 6 to 8 GB of memory to prove`
   if (device.mobile) {
-    return { message: `${need}, more than a phone's or tablet's browser has. Open this page in a desktop browser, such as Chrome or Safari on a computer.` }
+    return { message: `${need}, more than a phone's or tablet's browser has. Open this page on a computer.` }
   }
   if (device.memoryGb !== undefined && device.memoryGb < SECURE_MIN_MEMORY_GB) {
-    return { message: `${need}, and this browser reports ${device.memoryGb} GB (it needs 8 or more). Open this page in a desktop browser on a computer with more memory.` }
+    return { message: `${need}, and this browser reports ${device.memoryGb} GB (it needs 8 or more). Open this page on a computer with more memory.` }
   }
   return undefined
 }

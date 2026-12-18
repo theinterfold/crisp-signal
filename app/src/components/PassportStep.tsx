@@ -14,11 +14,11 @@ type Status = 'idle' | 'opening' | 'waiting' | 'scanned' | 'proving' | 'register
 
 const STATUS_TEXT: Record<Status, string> = {
   idle: '',
-  opening: 'Preparing your Aztec account and the prover…',
+  opening: 'Preparing the prover…',
   waiting: 'Scan the code with the ZKPassport app.',
-  scanned: 'Request opened on your phone. Review it and accept.',
-  proving: 'Your phone is generating the proof. This can take a minute.',
-  registering: 'Registering on Aztec: your browser proves the transaction, about a minute. Keep this tab open.',
+  scanned: 'Review and accept on your phone.',
+  proving: 'Your phone is proving. This can take a minute.',
+  registering: 'Registering on Aztec (about a minute). Keep this tab open.',
 }
 
 /**

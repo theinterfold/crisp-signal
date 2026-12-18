@@ -30,8 +30,8 @@ function Claim({ poll }: { poll: Poll }) {
   if (address) return null
   return (
     <section className="card stack">
-      <h3>Refund</h3>
-      <p className="muted small">The round failed. The creator of this poll can connect the wallet they created it with to claim the fee refund.</p>
+      <h2>Refund</h2>
+      <p className="muted small">The round failed. The creator can connect their wallet to claim the fee refund.</p>
       <ConnectButton />
     </section>
   )
@@ -45,7 +45,13 @@ function Refund({ poll }: { poll: Poll }) {
   async function claim() {
     setState({ busy: true })
     try {
-      const hash = await writeContractAsync({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'claimRefund', args: [poll.id], chainId: CHAIN.id })
+      const hash = await writeContractAsync({
+        address: BOARD_ADDRESS,
+        abi: crispSignalAztecAbi,
+        functionName: 'claimRefund',
+        args: [poll.id],
+        chainId: CHAIN.id,
+      })
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       if (receipt.status !== 'success') throw new Error('The refund transaction reverted.')
       setState({ done: hash })
@@ -57,8 +63,8 @@ function Refund({ poll }: { poll: Poll }) {
 
   return (
     <section className="card stack">
-      <h3>Refund</h3>
-      <p className="muted small">The round failed. Claim the requester's share of the fee back to your wallet.</p>
+      <h2>Refund</h2>
+      <p className="muted small">The round failed. Claim the requester's share of the fee.</p>
       {state.error && <Notice tone="error">{state.error}</Notice>}
       {state.done ? (
         <Notice tone="success">

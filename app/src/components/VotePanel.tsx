@@ -84,11 +84,11 @@ function Confirmation({ head }: { head: HeadStatus | undefined }) {
     head === 'head'
       ? "Aztec shows it as the slot's latest input"
       : head === 'superseded'
-        ? 'Another input (for example a mask) has been added to the slot after it, and it still counts'
+        ? 'A later input (for example a mask) follows it, and it still counts'
         : head === 'dropped'
-          ? 'Aztec shows it, but it does not extend the slot\'s latest usable input, so the tally will ignore it: cast again'
+          ? "Aztec shows it, but it does not extend the slot's latest usable input, so the tally will ignore it: cast again"
           : head === 'unseen'
-            ? 'Aztec has not shown it yet'
+            ? 'Aztec does not show it yet'
             : undefined
   return <span className="muted small">{shown ? `${shown}; c` : 'C'}onfirmed once proven.</span>
 }
@@ -98,9 +98,9 @@ function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
   const aztecTx = poll.aztec?.txs.members[index]
   if (!aztecTx) return null
   return (
-    <p className="muted small" style={{ marginBottom: 0 }}>
-      Registered · Aztec tx <ExplorerLink chain="aztec" kind="tx" id={aztecTx} />
-    </p>
+    <span className="meta">
+      Aztec tx <ExplorerLink chain="aztec" kind="tx" id={aztecTx} />
+    </span>
   )
 }
 
@@ -114,8 +114,7 @@ function download(name: string, text: string) {
 }
 
 const polls = (ids: string[]) => `${ids.length === 1 ? 'poll' : 'polls'} ${ids.join(', ')}`
-const registration = (registered: boolean | undefined) =>
-  registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll'
+const registration = (registered: boolean | undefined) => (registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll')
 
 /** The question asked when a backup holds another slot key than this browser for a poll: what the census says of each is what tells them apart. */
 function conflictQuestion(e3Id: string, existing?: boolean, backup?: boolean) {
@@ -141,8 +140,30 @@ function BlockerNotice({ blocker }: { blocker: BallotBlocker }) {
   return <Notice tone="warning">{blocker.message}</Notice>
 }
 
+const VOTE_STEPS = ['Verify', 'Vote', 'Done'] as const
+
+/** Verify, Vote, Done: three discrete segments in place of explanatory paragraphs. */
+export function Stepper({ current }: { current: 0 | 1 | 2 }) {
+  return (
+    <div className="stepper" role="group" aria-label={`Step ${current + 1} of 3: ${VOTE_STEPS[current]}`}>
+      <div className="stepper-labels">
+        {VOTE_STEPS.map((step, i) => (
+          <span key={step} className={i < current ? 'done' : i === current ? 'current' : ''} aria-current={i === current ? 'step' : undefined}>
+            {step}
+          </span>
+        ))}
+      </div>
+      <div className="stepper-bars" aria-hidden>
+        {VOTE_STEPS.map((step, i) => (
+          <span key={step} className={i < current ? 'done' : i === current ? 'current' : ''} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const RANDOM_MASK_WARNING =
-  "Mask a random voter?\n\nIt covers them, but their next ballot (their first, or a change of vote) must build on your mask. Until the CRISP server can serve it, or Aztec has proven its epoch (one to two hours), they may be unable to vote. Avoid this near the close of voting."
+  'Mask a random voter?\n\nIt covers them, but their next ballot (their first, or a change of vote) must build on your mask. Until the CRISP server can serve it, or Aztec has proven its epoch (one to two hours), they may be unable to vote. Avoid this near the close of voting.'
 
 export function VotePanel({
   poll,
@@ -166,6 +187,7 @@ export function VotePanel({
   const [maskReceipt, setMaskReceipt] = useState(() => inputReceipt.get('mask', poll.e3Id))
   const [changing, setChanging] = useState(false)
   const [restored, setRestored] = useState<string>()
+  const [maskOpen, setMaskOpen] = useState(false)
   const restoreInput = useRef<HTMLInputElement>(null)
   // Re-render when a registration lands, so the slot key made for it is read again.
   const [, refresh] = useState(0)
@@ -272,111 +294,93 @@ export function VotePanel({
     if (receipt) setMaskReceipt(receipt)
   }
 
+  // What the voter has done so far: nothing (verify), registered (vote), or cast a ballot (done).
+  const stepNow: 0 | 1 | 2 = voteReceipt ? 2 : isRegistered ? 1 : 0
+  const maskActive = running?.kind === 'mask' || error?.kind === 'mask' || Boolean(maskReceipt)
+
   return (
-    <div className="stack">
-      <div>
-        <div className="spread" style={{ marginBottom: 10 }}>
-          <span className="label">1 · Prove you are eligible</span>
-          {isRegistered && (
-            <span className="badge open">
-              <CheckCircle size={12} weight="bold" /> Verified
-            </span>
+    <div className="stack" style={{ gap: 20 }}>
+      {closed && !voteReceipt ? <h2 style={{ fontSize: 20 }}>Voting closed</h2> : <Stepper current={stepNow} />}
+
+      {isRegistered && (
+        <div className="spread">
+          <span className="badge open">
+            <CheckCircle size={12} weight="bold" /> Verified
+          </span>
+          <RegistrationTxs poll={poll} index={members.findIndex((member) => member.toLowerCase() === slot!.toLowerCase())} />
+        </div>
+      )}
+      {!poll.aztec && <Notice tone="warning">The Aztec node could not be read, so registrations cannot be checked right now.</Notice>}
+      {poll.aztec &&
+        !isRegistered &&
+        !closed &&
+        (blocker ? (
+          <BlockerNotice blocker={blocker} />
+        ) : (
+          <div className="stack" style={{ gap: 12 }}>
+            <p className="muted">
+              Prove you are eligible with ZKPassport. Your document stays on your phone. <Link to="/faq">Privacy</Link>
+            </p>
+            <PassportStep poll={poll} title={title} onRegistered={() => refresh((n) => n + 1)} />
+            <p className="meta">
+              Registered on another computer?{' '}
+              <button className="link-btn" onClick={() => restoreInput.current?.click()}>
+                Restore your backup
+              </button>
+            </p>
+          </div>
+        ))}
+
+      {!(closed && !voteReceipt) && <hr className="divider" style={{ margin: 0 }} />}
+
+      {!(closed && !voteReceipt) && (
+        <div>
+          {voteReceipt && !changing && running?.kind !== 'vote' ? (
+            <div className="stack" style={{ gap: 10 }}>
+              <Notice tone="success">
+                Ballot cast {formatDate(Math.floor(voteReceipt.at / 1000))}. Encrypted: only the total is revealed.
+                <TxHash hash={voteReceipt.txHash} /> <Confirmation head={voteReceipt.head} />
+              </Notice>
+              {phase === 'open' && (
+                <button className="link-btn muted small" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => setChanging(true)}>
+                  Change vote (the latest ballot counts)
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {options.map((option, i) => (
+                <button key={i} className={`choice ${choice === i ? 'selected' : ''}`} disabled={!isRegistered || phase !== 'open' || busy || Boolean(castBlocker)} onClick={() => setChoice(i)}>
+                  <span className="radio" />
+                  <span className="swatch" style={{ background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
+                  {option}
+                </button>
+              ))}
+              {phase === 'preparing' && <Notice>Waiting for the committee key. Voting opens once it is ready.</Notice>}
+              {phase === 'scheduled' && <Notice>Voting opens {formatDate(poll.opensAt)}.</Notice>}
+              {phase === 'open' && isRegistered && castBlocker && <BlockerNotice blocker={castBlocker} />}
+              {running?.kind === 'vote' && <Progress kind="vote" progress={running.progress} />}
+              {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
+              <button className="btn brand block" style={{ marginTop: 4 }} disabled={choice === undefined || !isRegistered || phase !== 'open' || busy || Boolean(castBlocker)} onClick={vote}>
+                {running?.kind === 'vote' ? 'Casting ballot…' : 'Cast encrypted vote'}
+              </button>
+              {changing && !busy && (
+                <button className="btn ghost sm" onClick={() => setChanging(false)}>
+                  Keep my current ballot
+                </button>
+              )}
+            </div>
           )}
         </div>
-        {isRegistered && <RegistrationTxs poll={poll} index={members.findIndex((member) => member.toLowerCase() === slot!.toLowerCase())} />}
-        {!poll.aztec && <Notice tone="warning">The Aztec node could not be read, so registrations cannot be checked right now.</Notice>}
-        {poll.aztec && !isRegistered &&
-          (closed ? (
-            <p className="muted small">Voting has closed.</p>
-          ) : blocker ? (
-            <BlockerNotice blocker={blocker} />
-          ) : (
-            <>
-              <p className="muted small" style={{ marginBottom: 12 }}>
-                Scan with the ZKPassport app and tap your passport or ID card on your phone. The proof establishes that
-                you meet the rules and that this document has not registered for this poll before. It is bound to an Aztec
-                account this browser creates for you. No Ethereum wallet is needed.{' '}
-                <Link to="/faq">Learn how your information is handled</Link>
-              </p>
-              <PassportStep poll={poll} title={title} onRegistered={() => refresh((n) => n + 1)} />
-              <p className="muted small" style={{ marginTop: 12, marginBottom: 0 }}>
-                Registered on another computer?{' '}
-                <button className="link-btn" onClick={() => restoreInput.current?.click()}>
-                  Restore your backup
-                </button>
-              </p>
-            </>
-          ))}
-      </div>
-
-      <hr className="divider" style={{ margin: '4px 0' }} />
-
-      <div>
-        <span className="label">2 · Cast your secret ballot</span>
-        {voteReceipt && !changing && running?.kind !== 'vote' ? (
-          <div className="stack" style={{ marginTop: 12, gap: 10 }}>
-            <Notice tone="success">
-              Ballot cast {formatDate(Math.floor(voteReceipt.at / 1000))}. Your vote is secret. Not even an
-              individual member of the committee can decrypt it. Only the final tally is decrypted.
-              <TxHash hash={voteReceipt.txHash} /> <Confirmation head={voteReceipt.head} />
-            </Notice>
-            {phase === 'open' && (
-              <button className="link-btn" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => setChanging(true)}>
-                Change my vote — your latest ballot is the one counted
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="stack" style={{ marginTop: 12, gap: 8 }}>
-            {options.map((option, i) => (
-              <button
-                key={i}
-                className={`choice ${choice === i ? 'selected' : ''}`}
-                disabled={!isRegistered || phase !== 'open' || busy || Boolean(castBlocker)}
-                onClick={() => setChoice(i)}
-              >
-                <span className="radio" />
-                <span className="swatch" style={{ background: OPTION_COLORS[i % OPTION_COLORS.length] }} />
-                {option}
-              </button>
-            ))}
-            {phase === 'preparing' && <Notice>The committee is still generating this poll's key, or the keeper has not yet relayed it to Aztec. Voting opens once it is there.</Notice>}
-            {phase === 'scheduled' && <Notice>Voting opens {formatDate(poll.opensAt)}.</Notice>}
-            {phase === 'open' && !isRegistered && !castBlocker && <Notice>Verify your ID first; then choose an option.</Notice>}
-            {phase === 'open' && isRegistered && castBlocker && <BlockerNotice blocker={castBlocker} />}
-            {running?.kind === 'vote' && <Progress kind="vote" progress={running.progress} />}
-            {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
-            <button
-              className="btn brand block"
-              disabled={choice === undefined || !isRegistered || phase !== 'open' || busy || Boolean(castBlocker)}
-              onClick={vote}
-            >
-              {running?.kind === 'vote' ? 'Casting ballot…' : 'Encrypt and cast vote'}
-            </button>
-            {changing && !busy && (
-              <button className="btn ghost sm" onClick={() => setChanging(false)}>
-                Keep my current ballot
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      )}
 
       {phase === 'open' && (
-        <>
-          <hr className="divider" style={{ margin: '4px 0' }} />
+        <details className="fold" style={{ marginTop: 0 }} open={maskOpen || maskActive} onToggle={(e) => setMaskOpen(e.currentTarget.open)}>
+          <summary>Add a mask (optional)</summary>
           <div className="stack" style={{ gap: 10 }}>
-            <span className="label">Optional · Add a mask</span>
             <p className="muted small">
-              A mask is an empty encrypted ballot added to a verified voter's slot. Only verified voters can add one, and each voter's
-              ballots and masks together are capped per poll. It never changes anyone's choice, but
-              on Aztec it looks exactly like a vote or a re-vote, so nobody can reliably prove from the chain how a
-              voter ultimately voted. Masking a random voter gives them cover; masking your own slot covers your own activity.
-            </p>
-            <p className="muted small">
-              <strong>Masking a random voter can delay them:</strong> their next ballot has to build on your mask, so it waits until the
-              mask's bytes can be fetched (from the CRISP server, or, if it cannot serve them yet, until Aztec has proven the epoch: one to
-              two hours). Do not use it near the close of voting. Masking your own slot never delays anyone.
+              A mask is an empty encrypted ballot on a verified voter's slot. It changes no one's choice, but looks like a vote on Aztec, so nobody can prove how they voted. Masking a random voter can
+              delay their next ballot by 1–2 hours: avoid it near the close.
             </p>
             {maskReceipt && running?.kind !== 'mask' && (
               <Notice tone="success">
@@ -395,24 +399,28 @@ export function VotePanel({
               </button>
             </div>
           </div>
-        </>
+        </details>
       )}
 
-      <p className="muted small">
+      <p className="meta">
         {slotKey && (
           <>
-            Your slot key lives in this browser only; clearing its storage forfeits this registration.{' '}
-            <button className="link-btn" onClick={() => download('crisp-signal-keys.json', exportSecrets())}>
-              Download a backup
-            </button>{' '}
-            and keep the file secret: anyone who has it can cast ballots as you. It also records the staging passes each key has used, so a restore does not reuse them.{' '}
+            Your keys live in this browser only: back them up, or clearing its storage forfeits this registration. Keep the backup secret: anyone with the file can cast ballots as you.{' '}
+            <button
+              className="link-btn"
+              title="Also records the staging passes each key has used, so a restore does not reuse them."
+              onClick={() => download('crisp-signal-keys.json', exportSecrets())}
+            >
+              Download backup
+            </button>
+            {' · '}
           </>
         )}
         <button className="link-btn" onClick={() => restoreInput.current?.click()}>
           Restore from backup
         </button>
         <input ref={restoreInput} type="file" accept="application/json" hidden tabIndex={-1} onChange={restore} />
-        {restored && <span> {restored}</span>}
+        {restored && <span style={{ display: 'block', marginTop: 6, color: 'var(--ink)' }}>{restored}</span>}
       </p>
     </div>
   )

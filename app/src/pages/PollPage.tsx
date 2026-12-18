@@ -40,9 +40,7 @@ export function PollPage() {
   // The phase follows the clock: the page re-renders when voting opens or closes (the poll query alone would not, as an unchanged
   // answer does not re-render it), and then re-reads what only the chain can say (the round opened, the key relayed, the root, the result).
   const queryClient = useQueryClient()
-  const now = useNow(poll.data ? [poll.data.opensAt, poll.data.closesAt] : [], () =>
-    queryClient.invalidateQueries({ queryKey: ['poll', id?.toString()] }),
-  )
+  const now = useNow(poll.data ? [poll.data.opensAt, poll.data.closesAt] : [], () => queryClient.invalidateQueries({ queryKey: ['poll', id?.toString()] }))
   const paramSet = poll.data?.paramSet
   const warm = poll.data !== undefined && warmsUp(phaseOf(poll.data, now))
   useEffect(() => {
@@ -51,7 +49,12 @@ export function PollPage() {
   }, [warm, paramSet])
 
   if (id === undefined) return <Notice tone="error">That is not a poll id.</Notice>
-  if (poll.error) return <Notice tone="error">Could not load poll #{id.toString()}: {errorMessage(poll.error)}</Notice>
+  if (poll.error)
+    return (
+      <Notice tone="error">
+        Could not load poll #{id.toString()}: {errorMessage(poll.error)}
+      </Notice>
+    )
   if (!poll.data) return <p className="muted">Loading poll…</p>
 
   const p = poll.data
@@ -63,53 +66,51 @@ export function PollPage() {
 
   return (
     <>
-      <Link to="/" className="btn ghost sm" style={{ marginBottom: 16, marginLeft: -10 }}>
-        <ArrowLeft size={14} /> All polls
+      <Link to="/" className="crumb">
+        <ArrowLeft size={14} /> Polls
       </Link>
       <div className="detail-grid">
         <div>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <PhaseBadge phase={phase} />
-            <span className="eyebrow">Poll #{p.id.toString()}</span>
-            {metadata.data?.organisation && <span className="eyebrow">· {metadata.data.organisation}</span>}
-          </div>
-          <h1>{title}</h1>
-          <p className="muted small" style={{ margin: '10px 0 24px' }}>
-            {timing(phase, p.opensAt, p.closesAt, now)} · Created by{' '}
-            <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
-          </p>
-          {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
-          {optionMismatch && (
-            <Notice tone="error">
-              The IPFS metadata lists {metadata.data!.options.length} options but the ballot has {p.numOptions}. Treat the
-              labels with suspicion.
-            </Notice>
-          )}
-          {metadata.data?.description && (
-            <section className="card">
-              <p className="prose">{metadata.data.description}</p>
-            </section>
-          )}
+          <section className="card poll-head">
+            <div className="row">
+              <PhaseBadge phase={phase} />
+              <span className="eyebrow">
+                #{p.id.toString()}
+                {metadata.data?.organisation && ` · ${metadata.data.organisation}`}
+              </span>
+            </div>
+            <h1>{title}</h1>
+            <p className="meta">
+              {timing(phase, p.opensAt, p.closesAt, now)} · Created by <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
+            </p>
+            {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
+            {optionMismatch && (
+              <Notice tone="error">
+                The IPFS metadata lists {metadata.data!.options.length} options but the ballot has {p.numOptions}. Treat the labels with suspicion.
+              </Notice>
+            )}
+            {metadata.data?.description && <p className="prose">{metadata.data.description}</p>}
+            <hr className="divider" />
+            <Eligibility poll={p} />
+          </section>
 
           <section className="card">
             <div className="card-title">
               <h2>Results</h2>
-              <span className="eyebrow">{p.aztec ? `${p.aztec.inputs} inputs on Aztec` : 'Aztec status unavailable'}</span>
             </div>
             {p.tally ? (
               <Results options={options} tally={p.tally} />
             ) : phase === 'no-ballots' ? (
               <>
                 <p className="muted small" style={{ marginBottom: 14 }}>
-                  No ballots were cast in this poll, so there is nothing to tally or decrypt.
+                  No ballots were cast.
                 </p>
                 <ResultStatus poll={p} now={now} noBallots />
               </>
             ) : phase === 'tallying' || phase === 'decrypting' ? (
               <>
                 <p className="muted small" style={{ marginBottom: 14 }}>
-                  Voting has closed. Results take a while: the votes are sealed on Aztec, their root goes to Ethereum, and only then is the tally
-                  computed and decrypted.
+                  Voting closed. The tally follows once Aztec has proven the epoch.
                 </p>
                 <ResultStatus poll={p} now={now} />
               </>
@@ -118,16 +119,11 @@ export function PollPage() {
             )}
           </section>
 
-          <Eligibility poll={p} />
           <Details poll={p} phase={phase} />
         </div>
 
         <aside className="detail-aside">
           <section className="card">
-            <div className="card-title">
-              <h2>Vote</h2>
-              <span className="eyebrow">{p.aztec ? `${p.aztec.members.length} verified` : ''}</span>
-            </div>
             <VotePanel key={p.e3Id.toString()} poll={p} phase={phase} options={options} title={title} labelsProblem={labelsProblem} />
           </section>
           {phase === 'failed' && (
@@ -147,9 +143,9 @@ function resultsPending(phase: Phase) {
     case 'failed':
       return 'This round failed before producing a result.'
     case 'stalled':
-      return 'The committee did not publish a key before the window closed, so no ballots could be cast.'
+      return 'The committee published no key before the window closed, so no ballots could be cast.'
     default:
-      return 'Ballots stay encrypted. Only the final tally is decrypted, after voting closes.'
+      return 'Ballots stay encrypted. Only the total is revealed, after voting closes.'
   }
 }
 
@@ -157,9 +153,11 @@ function Eligibility({ poll }: { poll: Poll }) {
   const { rules } = poll
   const check = useRulesCheck(poll)
   return (
-    <section className="card">
-      <h2 style={{ marginBottom: 14 }}>Who can vote</h2>
-      <div className="chips" style={{ marginBottom: 14 }}>
+    <div className="stack" style={{ gap: 12 }}>
+      <span className="section-label" style={{ marginBottom: 0 }}>
+        Who can vote
+      </span>
+      <div className="chips">
         {eligibilityChips(rules).map((chip) => (
           <span className="chip" key={chip}>
             {chip}
@@ -168,19 +166,13 @@ function Eligibility({ poll }: { poll: Poll }) {
       </div>
       {/* The chip names up to three countries; longer lists are written out. */}
       {rules.nationalityMode !== NationalityMode.None && rules.countries.length > 3 && (
-        <p className="muted small" style={{ marginBottom: 14 }}>
-          {rules.nationalityMode === NationalityMode.In ? 'Only nationals of' : 'Nationals of the following cannot vote:'}{' '}
-          {countryNames(rules.countries).join(', ')}.
+        <p className="muted small">
+          {rules.nationalityMode === NationalityMode.In ? 'Only nationals of' : 'Nationals of the following cannot vote:'} {countryNames(rules.countries).join(', ')}.
         </p>
       )}
-      <p className="muted small" style={{ marginBottom: 14 }}>
-        Voters register with ZKPassport on Aztec, from their browser, and cast their ballots there.
-      </p>
       {check.data && !check.data.ok && <Notice tone="error">{check.data.reason} Do not register for this poll.</Notice>}
-      {rules.allowMockDocuments && (
-        <Notice tone="warning">This poll accepts ZKPassport mock IDs, which anyone can create. Use it for testing only.</Notice>
-      )}
-    </section>
+      {rules.allowMockDocuments && <Notice tone="warning">Mock IDs accepted: anyone can create one. Testing only.</Notice>}
+    </div>
   )
 }
 
@@ -208,28 +200,23 @@ function Details({ poll, phase }: { poll: Poll; phase: Phase }) {
   const rootTx = useInputRootTx(poll)
   return (
     <section className="card">
-      <h2 style={{ marginBottom: 14 }}>Details</h2>
-      <dl className="kv">
-        <dt>Created</dt>
-        <dd>
-          {formatDate(poll.createdAt)}
-          {creationTx && (
-            <>
-              {' · '}
-              <ExplorerLink chain="l1" kind="tx" id={creationTx} />
-            </>
-          )}
-        </dd>
-        <dt>Voting opens</dt>
-        <dd>{formatDate(poll.opensAt)}</dd>
-        <dt>Voting closes</dt>
-        <dd>{formatDate(poll.closesAt)}</dd>
-        <dt>Options</dt>
-        <dd>{poll.numOptions}</dd>
-      </dl>
-      <details className="fold">
-        <summary>On-chain details</summary>
+      <details className="fold plain">
+        <summary>Details</summary>
         <dl className="kv">
+          <dt>Created</dt>
+          <dd>
+            {formatDate(poll.createdAt)}
+            {creationTx && (
+              <>
+                {' · '}
+                <ExplorerLink chain="l1" kind="tx" id={creationTx} />
+              </>
+            )}
+          </dd>
+          <dt>Voting opens</dt>
+          <dd>{formatDate(poll.opensAt)}</dd>
+          <dt>Voting closes</dt>
+          <dd>{formatDate(poll.closesAt)}</dd>
           <dt>Aztec round</dt>
           <dd>{aztecRound(poll)}</dd>
           {txs?.opened && (
@@ -269,9 +256,7 @@ function Details({ poll, phase }: { poll: Poll; phase: Phase }) {
           {poll.rootSubmitted && (
             <>
               <dt>Input root on Ethereum</dt>
-              <dd>
-                {rootTx ? <ExplorerLink chain="l1" kind="tx" id={rootTx} /> : 'delivered'}
-              </dd>
+              <dd>{rootTx ? <ExplorerLink chain="l1" kind="tx" id={rootTx} /> : 'delivered'}</dd>
             </>
           )}
           {(phase === 'tallying' || phase === 'no-ballots') && !poll.rootSubmitted && (
