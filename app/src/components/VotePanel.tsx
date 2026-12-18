@@ -4,8 +4,8 @@ import type { Address } from 'viem'
 import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
-import { slotKeys } from '../lib/aztec'
-import { exportSecrets, importSecrets } from '../lib/backup'
+import { invalidateLogs, registeredSlots, slotKeys } from '../lib/aztec'
+import { exportSecrets, importSecrets, restoreConflicts, type RestoreSummary } from '../lib/backup'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { ciphertexts } from '../lib/ciphertexts'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
@@ -113,6 +113,29 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
+const polls = (ids: string[]) => `${ids.length === 1 ? 'poll' : 'polls'} ${ids.join(', ')}`
+const registration = (registered: boolean | undefined) =>
+  registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll'
+
+/** The question asked when a backup holds another slot key than this browser for a poll: what the census says of each is what tells them apart. */
+function conflictQuestion(e3Id: string, existing?: boolean, backup?: boolean) {
+  return `Poll ${e3Id}: this browser already holds a different slot key.\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces this browser's key with the backup's (the replaced key is erased). Cancel keeps this browser's key.`
+}
+
+/** What a restore did, and for each poll it brought a key for, whether that key is in the poll's census. */
+function restoreMessage(summary: RestoreSummary, registered: Map<string, boolean | undefined>) {
+  const brought = [...summary.restored, ...summary.replaced]
+  const parts: string[] = []
+  if (brought.length) parts.push(`Restored the slot key of ${polls(brought)}.`)
+  const inCensus = brought.filter((id) => registered.get(id) === true)
+  const notYet = brought.filter((id) => registered.get(id) === false)
+  if (inCensus.length) parts.push(`Registered in ${polls(inCensus)}.`)
+  if (notYet.length) parts.push(`No registration found yet in ${polls(notYet)}.`)
+  if (summary.conflicts.length) parts.push(`Kept this browser's key for ${polls(summary.conflicts)}.`)
+  if (summary.stagingCounters) parts.push(`Updated ${summary.stagingCounters} staging counter(s).`)
+  return parts.join(' ') || 'Nothing to restore: this browser already holds everything in the file.'
+}
+
 /** Why a ballot cannot be made in this browser. */
 function BlockerNotice({ blocker }: { blocker: BallotBlocker }) {
   return <Notice tone="warning">{blocker.message}</Notice>
@@ -194,11 +217,27 @@ export function VotePanel({
     event.target.value = ''
     if (!file) return
     try {
-      const summary = importSecrets(await file.text())
-      const kept = summary.conflicts.length ? ` Kept what this browser already holds for ${summary.conflicts.join(', ')}.` : ''
-      setRestored(
-        `Restored ${summary.slotKeys} slot key(s), ${summary.stagingCounters} staging counter(s). Reload the page.${kept}`,
+      const text = await file.text()
+      setRestored('Checking the backup…')
+      invalidateLogs()
+      // Never silently replace a key: the voter chooses, shown which of the two the census knows. Cancel (the default) keeps this browser's.
+      const replace = new Set<string>()
+      for (const { e3Id, existing, backup } of restoreConflicts(text)) {
+        const [inBrowser, inBackup] = (await registeredSlots(BigInt(e3Id), [slotKeys.address(existing), slotKeys.address(backup)])) ?? []
+        if (window.confirm(conflictQuestion(e3Id, inBrowser, inBackup))) replace.add(e3Id)
+      }
+      const summary = importSecrets(text, localStorage, replace)
+      // Courtesy only: the census is public, so say whether each key that came back is registered.
+      const registered = new Map<string, boolean | undefined>()
+      await Promise.all(
+        [...summary.restored, ...summary.replaced].map(async (id) => {
+          const key = slotKeys.get(BigInt(id))
+          registered.set(id, key ? (await registeredSlots(BigInt(id), [slotKeys.address(key)]))?.[0] : undefined)
+        }),
       )
+      setRestored(restoreMessage(summary, registered))
+      // The slot key is read on every render: this shows the restored registration at once.
+      refresh((n) => n + 1)
     } catch (e) {
       setRestored(errorMessage(e))
     }
@@ -260,6 +299,12 @@ export function VotePanel({
                 <Link to="/faq">Learn how your information is handled</Link>
               </p>
               <PassportStep poll={poll} title={title} onRegistered={() => refresh((n) => n + 1)} />
+              <p className="muted small" style={{ marginTop: 12, marginBottom: 0 }}>
+                Registered on another computer?{' '}
+                <button className="link-btn" onClick={() => restoreInput.current?.click()}>
+                  Restore your backup
+                </button>
+              </p>
             </>
           ))}
       </div>
@@ -360,11 +405,11 @@ export function VotePanel({
             <button className="link-btn" onClick={() => download('crisp-signal-keys.json', exportSecrets())}>
               Download a backup
             </button>{' '}
-            (it includes how many staging passes each slot key has used, so a restore does not reuse them).{' '}
+            and keep the file secret: anyone who has it can cast ballots as you. It also records the staging passes each key has used, so a restore does not reuse them.{' '}
           </>
         )}
         <button className="link-btn" onClick={() => restoreInput.current?.click()}>
-          Restore a backup
+          Restore from backup
         </button>
         <input ref={restoreInput} type="file" accept="application/json" hidden tabIndex={-1} onChange={restore} />
         {restored && <span> {restored}</span>}
