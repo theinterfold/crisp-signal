@@ -102,20 +102,20 @@ export async function stageWithRetries<Pass, Attestation>(args: StageWithRetries
 
 /**
  * `cast` is refused (or its transaction dropped) when its parent is no longer the slot's head: something else landed on the slot
- * between reading the head and the transaction (`parent is not the slot head` of `CrispAztec`). The head is read again, the ballot is
+ * between reading the head and the transaction (`last seen input is not the slot head` of `CrispAztec`, the guard `cast` carries; `parent is not the slot head` before it). The head is read again, the ballot is
  * proved again with the new parent, and it is sent again, at most `LOST_RACE_ATTEMPTS` times in all.
  */
 export const LOST_RACE_ATTEMPTS = 3
-const NOT_HEAD = 'parent is not the slot head'
+const NOT_HEAD = ['parent is not the slot head', 'last seen input is not the slot head']
 
 /**
- * Whether a failed `cast` lost the race for the slot. A simulation that hits the contract's assert says `parent is not the slot head`. A
+ * Whether a failed `cast` lost the race for the slot. A simulation that hits the contract's assert says `last seen input is not the slot head`. A
  * transaction that was sent and reverted on-chain is reported by aztec.js as `Transaction <hash> reverted: reverted. Reason: unknown`, and
  * a dropped one says nothing about why: neither names the cause, so they count only when the head has moved since the ballot was prepared.
  */
 export function lostRace(error: unknown, headMoved: boolean): boolean {
   const message = error instanceof Error ? error.message : String(error)
-  if (message.includes(NOT_HEAD)) return true
+  if (NOT_HEAD.some((text) => message.includes(text))) return true
   return headMoved && /dropped|reverted/i.test(message)
 }
 

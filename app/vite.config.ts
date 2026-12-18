@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-only
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import { MAX_BODY_BYTES } from './api/_guard'
+import { contentSecurityPolicy, uncoveredBy } from './src/csp'
+import { DEFAULT_HOSTS } from './src/networkDefaults'
 import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './src/networkEnv'
 
 // bb.js proves with SharedArrayBuffer, which browsers only expose to cross-origin isolated pages.
@@ -44,14 +49,26 @@ function apiFunctions(): Plugin {
       server.middlewares.use('/api/pin', async (req, res) => {
         try {
           const chunks: Buffer[] = []
-          for await (const chunk of req) chunks.push(chunk as Buffer)
+          let size = 0
+          for await (const chunk of req) {
+            size += (chunk as Buffer).length
+            // Same budget as production: stop buffering as soon as it is passed.
+            if (size > MAX_BODY_BYTES) {
+              res.statusCode = 413
+              res.setHeader('Content-Type', 'application/json')
+              return res.end(JSON.stringify({ error: 'Poll metadata is too large.' }))
+            }
+            chunks.push(chunk as Buffer)
+          }
           const { POST } = await server.ssrLoadModule('/api/pin.ts')
           if (req.method !== 'POST') {
             res.statusCode = 405
             return res.end()
           }
+          const headers = new Headers()
+          for (const [name, value] of Object.entries(req.headers)) if (typeof value === 'string') headers.set(name, value)
           const response: Response = await POST(
-            new Request('http://localhost/api/pin', { method: 'POST', body: Buffer.concat(chunks) }),
+            new Request(`http://${req.headers.host ?? 'localhost'}/api/pin`, { method: 'POST', headers, body: Buffer.concat(chunks) }),
           )
           res.statusCode = response.status
           res.setHeader('Content-Type', response.headers.get('Content-Type') ?? 'application/json')
@@ -85,6 +102,57 @@ function requireNetworkEnv(): Plugin {
   }
 }
 
+/**
+ * The SQLite OPFS VFS starts `new Worker(new URL('sqlite3-opfs-async-proxy.js', import.meta.url))` from a name held in a variable, so the
+ * bundler never sees the file and does not emit it; the browser then asks `/assets/sqlite3-opfs-async-proxy.js` and, with the SPA
+ * rewrite, gets the HTML page back ("OPFS ... async proxy" errors in the console). Ship the file next to the chunks that ask for it.
+ */
+function sqliteOpfsProxy(): Plugin {
+  return {
+    name: 'crisp-signal-sqlite-opfs-proxy',
+    apply: 'build',
+    async generateBundle() {
+      const file = path.join(process.cwd(), 'node_modules/@aztec-labs/sqlite3mc-wasm/vendor/jswasm/sqlite3-opfs-async-proxy.js')
+      this.emitFile({ type: 'asset', fileName: 'assets/sqlite3-opfs-async-proxy.js', source: await readFile(file) })
+    },
+  }
+}
+
+/**
+ * Puts the build's Content-Security-Policy (`src/csp.ts`) first in the page. It uses the hosts the build is configured with, the same
+ * defaults and overrides `config.ts` reads. Not applied under `vite dev` or `vite preview`, whose hot reload and source maps need eval.
+ */
+function contentSecurityPolicyTag(): Plugin {
+  let policy = ''
+  return {
+    name: 'crisp-signal-csp',
+    apply: 'build',
+    // Resolved before the bundle is made, so a build the header of `vercel.json` would block fails at once, not after minutes.
+    configResolved(config) {
+      const env = loadEnv(config.mode, process.cwd(), 'VITE_')
+      const mainnet = parseNetwork(env.VITE_NETWORK) === 'mainnet'
+      const crispServer = mainnet ? env.VITE_MAINNET_CRISP_SERVER_URL : env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer
+      const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
+      const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
+      const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
+      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway })
+      // The header of `vercel.json` also applies and cannot depend on the build: refuse a build whose hosts it would block.
+      const vercel = JSON.parse(readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
+      const header = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy')?.value ?? ''
+      const blocked = uncoveredBy(header, policy)
+      if (blocked.length > 0) {
+        throw new Error(
+          `The Content-Security-Policy header of vercel.json does not allow ${blocked.join(', ')}, which this build connects to: add them to HEADER_CONNECT_HOSTS in src/csp.ts and to the header in vercel.json (a test keeps the two equal; a host with a non-default port must be listed with its port).`,
+        )
+      }
+    },
+    transformIndexHtml: {
+      order: 'pre',
+      handler: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
+    },
+  }
+}
+
 export default defineConfig({
   define: { global: 'globalThis' },
   optimizeDeps: {
@@ -107,7 +175,7 @@ export default defineConfig({
   worker: { format: 'es' },
   // esnext keeps top-level await native; the SDK's wasm loaders rely on it.
   build: { target: 'esnext' },
-  plugins: [requireNetworkEnv(), react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
+  plugins: [requireNetworkEnv(), contentSecurityPolicyTag(), sqliteOpfsProxy(), react(), nodePolyfills({ include: ['buffer'] }), apiFunctions()],
   server: { port: 5180, headers: isolation },
   preview: { port: 5180, headers: isolation },
 })

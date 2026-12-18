@@ -1,5 +1,6 @@
 import { getAddress, isAddress, type Address, type Hex } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
+import { DEFAULT_HOSTS } from './networkDefaults'
 import { isAztecAddress, mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } from './networkEnv'
 
 /*
@@ -24,15 +25,20 @@ type NetworkConfig = {
   name: NetworkName
   chain: typeof sepolia | typeof mainnet
   /**
-   * Ethereum JSON-RPC for every L1 read: the CRISP server's read-only, allowlisted endpoint (`<crispServerUrl>/chain/rpc`), so the bundle
-   * carries no provider key. The server answers only for the contracts it is configured with (`INDEX_CONTRACTS`): the board, the
-   * Interfold, the program, the ciphernode registry and the fee token (and Multicall3 calls whose targets are all among them).
-   * Wallet writes go through the user's wallet, never through this.
+   * Ethereum JSON-RPC for every L1 read. Testnet: the CRISP server's read-only, allowlisted endpoint (`<crispServerUrl>/chain/rpc`), so the
+   * bundle carries no provider key; the server answers only for the contracts it is configured with (`INDEX_CONTRACTS`). Mainnet: the
+   * required `VITE_MAINNET_L1_RPC_URL`, an endpoint the server operator does not run, because the server must not be the app's only view
+   * of Ethereum (it would name the Aztec contract, the committee key and the tally). Wallet writes go through the user's wallet.
    */
   rpcUrl: string
   interfold: Address
   /** `CrispSignalAztec`, the board that lists the polls. */
   board: Address
+  /**
+   * Mainnet only: the `CRISPAztecProgram` and the `CrispAztec` instance the build was made for. What the board and the program say on L1
+   * must equal them (`lib/deployment.ts`), so no RPC answer can point voters at another contract. Undefined on testnet.
+   */
+  pinned: { program: Address; aztecContract: Hex } | undefined
   /** The CRISP server running in Aztec mode (`PROGRAM_KIND=aztec`): it stages ciphertexts and attests availability. */
   crispServerUrl: string
   /**
@@ -90,10 +96,11 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     interfold: '0x5611c8aa517FE57D05229Ff94eA37E88b1b8FDDB',
     // The Sepolia board; its CrispAztec (CRISP PR #27) verifies proofs bound to the Aztec network.
     board: address('VITE_BOARD_ADDRESS', env.VITE_BOARD_ADDRESS || '0x1564dA6aF49A18F0a8E394150d3f4f370F82b084'),
-    crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || 'https://private-crisp.theinterfold.com/aztec'),
+    pinned: undefined,
+    crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer),
     // Optional: a CrispFpc on the Aztec testnet turns on the server's fee tickets (as on mainnet); unset, Aztec's SponsoredFPC pays.
     feeFpc: testnetFeeFpc(env.VITE_FEE_FPC_ADDRESS),
-    aztecNodeUrl: trimSlashes(env.VITE_AZTEC_NODE_URL || 'https://aztec-testnet.drpc.org'),
+    aztecNodeUrl: trimSlashes(env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode),
     aztecExplorerUrl: trimSlashes(env.VITE_AZTEC_EXPLORER_URL || 'https://testnet.aztecscan.xyz'),
     zkPassportDomain: env.VITE_ZKPASSPORT_DOMAIN || 'poll-testnet.theinterfold.com',
     zkPassportAztecNetwork: env.VITE_ZKPASSPORT_AZTEC_NETWORK || 'aztec_testnet',
@@ -123,6 +130,8 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
     VITE_MAINNET_CRISP_SERVER_URL: env.VITE_MAINNET_CRISP_SERVER_URL,
     VITE_MAINNET_FEE_FPC_ADDRESS: env.VITE_MAINNET_FEE_FPC_ADDRESS,
     VITE_MAINNET_ZKPASSPORT_DOMAIN: env.VITE_MAINNET_ZKPASSPORT_DOMAIN,
+    VITE_MAINNET_CRISP_PROGRAM_ADDRESS: env.VITE_MAINNET_CRISP_PROGRAM_ADDRESS,
+    VITE_MAINNET_CRISP_AZTEC_ADDRESS: env.VITE_MAINNET_CRISP_AZTEC_ADDRESS,
     VITE_MAINNET_AZTEC_NODE_URL: env.VITE_MAINNET_AZTEC_NODE_URL,
     VITE_MAINNET_AZTEC_EXPLORER_URL: env.VITE_MAINNET_AZTEC_EXPLORER_URL,
     VITE_IPFS_GATEWAY: env.VITE_IPFS_GATEWAY,
@@ -136,10 +145,14 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
     // The mainnet Interfold (owned by the DAO's timelock proxy).
     interfold: '0x28cF63B459e6218C69EA97ea7D90541cf648c715',
     board: address('VITE_MAINNET_BOARD_ADDRESS', env.VITE_MAINNET_BOARD_ADDRESS),
+    pinned: {
+      program: address('VITE_MAINNET_CRISP_PROGRAM_ADDRESS', env.VITE_MAINNET_CRISP_PROGRAM_ADDRESS),
+      aztecContract: env.VITE_MAINNET_CRISP_AZTEC_ADDRESS.toLowerCase() as Hex,
+    },
     crispServerUrl: trimSlashes(env.VITE_MAINNET_CRISP_SERVER_URL),
     feeFpc: env.VITE_MAINNET_FEE_FPC_ADDRESS.toLowerCase() as Hex,
     // Aztec mainnet ("Alpha", 6.0.0): L1 chain 1, rollup version 2070860440.
-    aztecNodeUrl: trimSlashes(env.VITE_MAINNET_AZTEC_NODE_URL || 'https://aztec-mainnet.drpc.org'),
+    aztecNodeUrl: trimSlashes(env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode),
     aztecExplorerUrl: trimSlashes(env.VITE_MAINNET_AZTEC_EXPLORER_URL || 'https://aztecscan.xyz'),
     zkPassportDomain: env.VITE_MAINNET_ZKPASSPORT_DOMAIN,
     zkPassportAztecNetwork: 'aztec',
@@ -173,6 +186,8 @@ export const AZTEC_EXPLORER_URL = NETWORK.aztecExplorerUrl
 export const ZKPASSPORT_DOMAIN = NETWORK.zkPassportDomain
 export const ZKPASSPORT_AZTEC_NETWORK = NETWORK.zkPassportAztecNetwork
 export const BOARD_ADDRESS = NETWORK.board
+/** Mainnet: the program and Aztec contract this build is made for (undefined on testnet); see `NetworkConfig.pinned`. */
+export const PINNED_DEPLOYMENT = NETWORK.pinned
 export const INTERFOLD_ADDRESS = NETWORK.interfold
 export const FAUCET_ADDRESS = NETWORK.faucet
 export const FEE_TOKEN = NETWORK.feeToken
@@ -181,7 +196,7 @@ export const COMMITTEE_SIZES = NETWORK.committeeSizes
 export const SIBLING_SITE = NETWORK.sibling
 
 /** IPFS reads go through this gateway (the same on both networks: polls' metadata is pinned the same way). */
-export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || 'https://gateway.pinata.cloud/ipfs/').replace(/\/?$/, '/')
+export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway).replace(/\/?$/, '/')
 export const WALLETCONNECT_PROJECT_ID: string | undefined = env.VITE_WALLETCONNECT_PROJECT_ID || undefined
 
 /** The config id a request of this parameter set and committee size must expect; throws for a combination Interfold has no id for. */

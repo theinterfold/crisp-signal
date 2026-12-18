@@ -21,7 +21,7 @@ import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
 import { errorMessage, formatDuration, OPTION_COLORS } from '../lib/format'
 import { DurationInput } from '../components/DurationInput'
-import { loadPassportSdk } from '../lib/aztec'
+import { loadDeployment, loadPassportSdk } from '../lib/aztec'
 import { uploadMetadata } from '../lib/ipfs'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
@@ -98,8 +98,10 @@ type Setup = {
 }
 
 async function loadSetup(): Promise<Setup> {
-  const [program, feeToken, timeouts, maxDuration, registry] = await Promise.all([
-    publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'CRISP_PROGRAM' }),
+  // `loadDeployment` reads the program from the board and its Aztec contract from the program, and refuses either if it is not the
+  // one this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
+  const [{ program }, feeToken, timeouts, maxDuration, registry] = await Promise.all([
+    loadDeployment(),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'feeToken' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getTimeoutConfig' }),
     publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'maxDuration' }),
