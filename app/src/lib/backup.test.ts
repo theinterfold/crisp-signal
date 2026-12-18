@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCOUNT_KEY, exportSecrets, importSecrets, restoreConflicts, slotKeyKey, stagingCounterKey, type BackupStorage } from './backup'
+import { ACCOUNT_KEY, exportSecrets, importSecrets, restoreBackup, restoreConflicts, slotKeyKey, stagingCounterKey, type BackupStorage } from './backup'
 
 const memory = (): BackupStorage & { data: Map<string, string> } => {
   const data = new Map<string, string>()
@@ -103,12 +103,64 @@ describe('backup', () => {
     expect(c.getItem(slotKeyKey(5n))).toBe(KEY_B)
   })
 
-  it('tracks a conflict under the canonical poll id, whatever the file spells', () => {
+  it('refuses poll ids that are not canonical, so no poll can appear twice', () => {
     const b = memory()
-    b.setItem(slotKeyKey(7n), KEY_B)
-    const edited = JSON.stringify({ slotKeys: { '07': KEY_A }, stagingCounters: { '7': 4 } })
-    expect(importSecrets(edited, b)).toEqual({ restored: [], stagingCounters: 0, conflicts: ['7'], replaced: [] })
-    expect(b.getItem(stagingCounterKey(7n))).toBeNull()
+    for (const id of ['07', '00', '7 ', '+7', '1e3']) {
+      expect(() => importSecrets(JSON.stringify({ slotKeys: { [id]: KEY_A } }), b)).toThrow('malformed')
+      expect(() => importSecrets(JSON.stringify({ stagingCounters: { [id]: 1 } }), b)).toThrow('malformed')
+    }
+    // "7" and "07" in one file: refused whole, nothing written.
+    expect(() => importSecrets(`{"slotKeys":{"7":"${KEY_A}","07":"${KEY_B}"}}`, b)).toThrow('malformed')
+    expect(b.data.size).toBe(0)
+    expect(importSecrets(JSON.stringify({ slotKeys: { '0': KEY_A, '10': KEY_B } }), b).restored).toEqual(['0', '10'])
+  })
+
+  describe('restoreBackup', () => {
+    const holder = () => {
+      const b = memory()
+      b.setItem(slotKeyKey(7n), KEY_B)
+      b.setItem(stagingCounterKey(7n), '2')
+      return b
+    }
+    const file = JSON.stringify({ slotKeys: { '7': KEY_A, '8': KEY_A } })
+
+    it('saves what the browser holds before it replaces a key, in the export format', async () => {
+      const b = holder()
+      const before = exportSecrets(b)
+      const copies: [string, string][] = []
+      const order: string[] = []
+      const summary = await restoreBackup(file, b, {
+        decide: async () => true,
+        keepCopy: (name, json) => {
+          order.push(`copy while holding ${b.getItem(slotKeyKey(7n))}`)
+          copies.push([name, json])
+        },
+      })
+      expect(summary).toMatchObject({ replaced: ['7'], restored: ['8'] })
+      expect(copies).toHaveLength(1)
+      expect(copies[0][0]).toMatch(/^crisp-signal-keys-before-restore-.+\.json$/)
+      expect(copies[0][1]).toBe(before)
+      expect(order).toEqual([`copy while holding ${KEY_B}`])
+      expect(b.getItem(slotKeyKey(7n))).toBe(KEY_A)
+    })
+
+    it('saves nothing when no key is replaced', async () => {
+      const keepCopy = (): void => {
+        throw new Error('no copy expected')
+      }
+      const b = holder()
+      expect(await restoreBackup(file, b, { decide: async () => false, keepCopy })).toMatchObject({ conflicts: ['7'], replaced: [], restored: ['8'] })
+      expect(b.getItem(slotKeyKey(7n))).toBe(KEY_B)
+      expect(await restoreBackup(file, memory(), { decide: async () => true, keepCopy })).toMatchObject({ restored: ['7', '8'] })
+    })
+
+    it('asks nothing and writes nothing for a bad file', async () => {
+      const b = holder()
+      const never = async (): Promise<boolean> => {
+        throw new Error('not asked')
+      }
+      await expect(restoreBackup('{"slotKeys":{"07":"x"}}', b, { decide: never, keepCopy: never as never })).rejects.toThrow('malformed')
+    })
   })
 
   it('rejects a counter that is not a safe integer', () => {

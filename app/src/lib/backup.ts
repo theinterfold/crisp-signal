@@ -22,7 +22,8 @@ const HEX_32 = /^0x[0-9a-fA-F]{64}$/
 const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 const isHexBelow = (value: unknown, bound: bigint, nonZero = false): boolean =>
   typeof value === 'string' && HEX_32.test(value) && BigInt(value) < bound && (!nonZero || BigInt(value) !== 0n)
-const POLL_ID = /^\d+$/
+/** A poll id as the app writes it: decimal digits, no leading zeros. A file spelling one another way ("07") is refused, so no poll can appear twice. */
+const POLL_ID = /^(0|[1-9]\d*)$/
 
 /** The slot key this browser holds for a poll, if it is one the app can use: anything else is as good as no key, and a restore may take its place. */
 const heldKey = (storage: BackupStorage, id: string): string | null => {
@@ -61,7 +62,7 @@ export type RestoreConflict = { e3Id: string; existing: Hex; backup: Hex }
 
 type ParsedBackup = { slotKeys: (readonly [string, Hex])[]; counters: (readonly [string, number])[] }
 
-/** Reads a backup file, and refuses anything the app could not use, before anything is written. An old file's `aztecAccount` is accepted and ignored. */
+/** Reads a backup file, and refuses anything the app could not use (malformed keys, non-canonical or repeated poll ids), before anything is written. An old file's `aztecAccount` is accepted and ignored. */
 function parseBackup(json: string): ParsedBackup {
   let backup: { slotKeys?: unknown; stagingCounters?: unknown }
   try {
@@ -78,13 +79,13 @@ function parseBackup(json: string): ParsedBackup {
   }
   const slotKeys = records(backup.slotKeys, 'slot keys').map(([id, key]) => {
     if (!POLL_ID.test(id) || !isHexBelow(key, SECP256K1_ORDER, true)) throw new Error(`The backup's slot key for poll ${id} is malformed.`)
-    return [BigInt(id).toString(), key as Hex] as const
+    return [id, key as Hex] as const
   })
   const counters = records(backup.stagingCounters, 'staging counters').map(([id, used]) => {
     if (!POLL_ID.test(id) || typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0) {
       throw new Error(`The backup's staging counter for poll ${id} is malformed.`)
     }
-    return [BigInt(id).toString(), used] as const
+    return [id, used] as const
   })
   return { slotKeys, counters }
 }
@@ -137,4 +138,23 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
     summary.stagingCounters++
   }
   return summary
+}
+
+/** What {@link restoreBackup} asks of its caller. */
+export type RestoreChoices = {
+  /** Whether this browser's slot key of a poll is replaced by the backup's. */
+  decide: (conflict: RestoreConflict) => Promise<boolean>
+  /** Saves a copy of what this browser holds before any key is replaced (a download). */
+  keepCopy: (filename: string, json: string) => void
+}
+
+/**
+ * A restore that can replace keys: asks `decide` for each conflict, and if any is to be replaced it first has `keepCopy` save everything this
+ * browser holds (same format as {@link exportSecrets}), so a replaced key is never lost. Nothing is written before a bad file is refused.
+ */
+export async function restoreBackup(json: string, storage: BackupStorage, { decide, keepCopy }: RestoreChoices): Promise<RestoreSummary> {
+  const replace = new Set<string>()
+  for (const conflict of restoreConflicts(json, storage)) if (await decide(conflict)) replace.add(conflict.e3Id)
+  if (replace.size) keepCopy(`crisp-signal-keys-before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, exportSecrets(storage))
+  return importSecrets(json, storage, replace)
 }

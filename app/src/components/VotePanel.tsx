@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { ProofStage } from '@crisp-e3/sdk'
 import { invalidateLogs, registeredSlots, slotKeys } from '../lib/aztec'
-import { exportSecrets, importSecrets, restoreConflicts, type RestoreSummary } from '../lib/backup'
+import { exportSecrets, restoreBackup, type RestoreSummary } from '../lib/backup'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { ciphertexts } from '../lib/ciphertexts'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
@@ -118,7 +118,12 @@ const registration = (registered: boolean | undefined) => (registered === undefi
 
 /** The question asked when a backup holds another slot key than this browser for a poll: what the census says of each is what tells them apart. */
 function conflictQuestion(e3Id: string, existing?: boolean, backup?: boolean) {
-  return `Poll ${e3Id}: this browser already holds a different slot key.\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces this browser's key with the backup's (the replaced key is erased). Cancel keeps this browser's key.`
+  return `Replace this browser's slot key for poll ${e3Id} with the one in the backup?\n\nThe key now in this browser will be erased from it (a copy of everything this browser holds is downloaded first).\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces it. Cancel keeps this browser's key.`
+}
+
+/** Asked on top when the replacement would drop a registration for a key the census does not know. */
+function registeredKeyWarning(e3Id: string) {
+  return `Poll ${e3Id}: the key in this browser IS registered and the backup's key is NOT.\n\nReplacing it means this browser can no longer vote in this poll, unless you restore the copy that was just downloaded.\n\nReplace it anyway?`
 }
 
 /** What a restore did, and for each poll it brought a key for, whether that key is in the poll's census. */
@@ -243,12 +248,18 @@ export function VotePanel({
       setRestored('Checking the backup…')
       invalidateLogs()
       // Never silently replace a key: the voter chooses, shown which of the two the census knows. Cancel (the default) keeps this browser's.
-      const replace = new Set<string>()
-      for (const { e3Id, existing, backup } of restoreConflicts(text)) {
-        const [inBrowser, inBackup] = (await registeredSlots(BigInt(e3Id), [slotKeys.address(existing), slotKeys.address(backup)])) ?? []
-        if (window.confirm(conflictQuestion(e3Id, inBrowser, inBackup))) replace.add(e3Id)
-      }
-      const summary = importSecrets(text, localStorage, replace)
+      // Before any key is replaced a copy of what this browser holds is downloaded.
+      const summary = await restoreBackup(text, localStorage, {
+        decide: async ({ e3Id, existing, backup }) => {
+          const [inBrowser, inBackup] = (await registeredSlots(BigInt(e3Id), [slotKeys.address(existing), slotKeys.address(backup)])) ?? []
+          return window.confirm(conflictQuestion(e3Id, inBrowser, inBackup)) && (!(inBrowser === true && inBackup === false) || window.confirm(registeredKeyWarning(e3Id)))
+        },
+        keepCopy: download,
+      })
+      // A receipt says an input was sent with a key this browser no longer holds.
+      for (const id of summary.replaced) inputReceipt.clear(BigInt(id))
+      setVoteReceipt(inputReceipt.get('vote', poll.e3Id))
+      setMaskReceipt(inputReceipt.get('mask', poll.e3Id))
       // Courtesy only: the census is public, so say whether each key that came back is registered.
       const registered = new Map<string, boolean | undefined>()
       await Promise.all(
