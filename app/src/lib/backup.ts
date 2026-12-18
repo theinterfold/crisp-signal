@@ -10,6 +10,12 @@ import type { Hex } from 'viem'
 export const ACCOUNT_KEY = 'crisp-signal:aztec-account:v1'
 export const SLOT_KEY_PREFIX = 'crisp-signal:slot-key:v1:'
 export const STAGING_COUNTER_PREFIX = 'crisp-signal:staging-counter:v1:'
+/**
+ * A slot key a restore replaced, kept (with its staging counter) so a replacement is never the end of it: `<prefix><e3Id>:<replacedAtMs>`.
+ * These are never read as the active key; they are in the export (`replacedSlotKeys`) and come back from a restore as copies only.
+ */
+export const REPLACED_SLOT_KEY_PREFIX = 'crisp-signal:slot-key-replaced:v1:'
+export const REPLACED_COUNTER_PREFIX = 'crisp-signal:slot-key-replaced-counter:v1:'
 export const slotKeyKey = (e3Id: bigint) => `${SLOT_KEY_PREFIX}${e3Id}`
 export const stagingCounterKey = (e3Id: bigint) => `${STAGING_COUNTER_PREFIX}${e3Id}`
 
@@ -31,10 +37,40 @@ const heldKey = (storage: BackupStorage, id: string): string | null => {
   return isHexBelow(stored, SECP256K1_ORDER, true) ? stored : null
 }
 
-/** Every secret this browser holds for the app, as JSON the voter can keep. */
+export type ReplacedCopy = { e3Id: string; replacedAt: number; key: Hex; stagingCounter?: number }
+
+/** The slot keys this browser kept when a restore replaced them, oldest first. */
+function replacedCopies(storage: BackupStorage): ReplacedCopy[] {
+  const copies: ReplacedCopy[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const name = storage.key(i)
+    const match = name?.startsWith(REPLACED_SLOT_KEY_PREFIX) && /^(0|[1-9]\d*):(\d+)$/.exec(name.slice(REPLACED_SLOT_KEY_PREFIX.length))
+    if (!match) continue
+    const key = storage.getItem(name as string)
+    if (!isHexBelow(key, SECP256K1_ORDER, true)) continue
+    const used = Number(storage.getItem(`${REPLACED_COUNTER_PREFIX}${match[1]}:${match[2]}`))
+    copies.push({ e3Id: match[1], replacedAt: Number(match[2]), key: key as Hex, ...(Number.isSafeInteger(used) && used > 0 ? { stagingCounter: used } : {}) })
+  }
+  return copies.sort((a, b) => a.replacedAt - b.replacedAt)
+}
+
+/** Keeps `copy` in the browser under the first free timestamp at or after its own; `false` when that poll already has this key kept. */
+function keepReplaced(storage: BackupStorage, copy: ReplacedCopy): boolean {
+  const kept = replacedCopies(storage)
+  if (kept.some((other) => other.e3Id === copy.e3Id && other.key.toLowerCase() === copy.key.toLowerCase())) return false
+  let at = copy.replacedAt
+  while (storage.getItem(`${REPLACED_SLOT_KEY_PREFIX}${copy.e3Id}:${at}`) !== null) at++
+  storage.setItem(`${REPLACED_SLOT_KEY_PREFIX}${copy.e3Id}:${at}`, copy.key)
+  if (copy.stagingCounter) storage.setItem(`${REPLACED_COUNTER_PREFIX}${copy.e3Id}:${at}`, String(copy.stagingCounter))
+  return true
+}
+
+/** Every secret this browser holds for the app, as JSON the voter can keep: the slot keys, their staging counters, and the slot keys a restore replaced. */
 export function exportSecrets(storage: BackupStorage = localStorage): string {
   const slotKeys: Record<string, string> = {}
   const stagingCounters: Record<string, number> = {}
+  const replacedSlotKeys: Record<string, Omit<ReplacedCopy, 'e3Id'>[]> = {}
+  for (const { e3Id, ...copy } of replacedCopies(storage)) (replacedSlotKeys[e3Id] ??= []).push(copy)
   for (let i = 0; i < storage.length; i++) {
     const name = storage.key(i)
     if (!name) continue
@@ -44,7 +80,7 @@ export function exportSecrets(storage: BackupStorage = localStorage): string {
       if (Number.isInteger(used) && used > 0) stagingCounters[name.slice(STAGING_COUNTER_PREFIX.length)] = used
     }
   }
-  return JSON.stringify({ slotKeys, stagingCounters }, null, 2)
+  return JSON.stringify({ slotKeys, stagingCounters, replacedSlotKeys }, null, 2)
 }
 
 export type RestoreSummary = {
@@ -55,16 +91,18 @@ export type RestoreSummary = {
   conflicts: string[]
   /** Polls whose slot key was replaced by the backup's, as asked. */
   replaced: string[]
+  /** Replaced slot keys the file carried that this browser now keeps as copies (never as an active key). */
+  keptCopies: number
 }
 
 /** A poll where the backup and this browser hold different slot keys. */
 export type RestoreConflict = { e3Id: string; existing: Hex; backup: Hex }
 
-type ParsedBackup = { slotKeys: (readonly [string, Hex])[]; counters: (readonly [string, number])[] }
+type ParsedBackup = { slotKeys: (readonly [string, Hex])[]; counters: (readonly [string, number])[]; replaced: ReplacedCopy[] }
 
 /** Reads a backup file, and refuses anything the app could not use (malformed keys, non-canonical or repeated poll ids), before anything is written. An old file's `aztecAccount` is accepted and ignored. */
 function parseBackup(json: string): ParsedBackup {
-  let backup: { slotKeys?: unknown; stagingCounters?: unknown }
+  let backup: { slotKeys?: unknown; stagingCounters?: unknown; replacedSlotKeys?: unknown }
   try {
     backup = JSON.parse(json)
   } catch {
@@ -87,7 +125,25 @@ function parseBackup(json: string): ParsedBackup {
     }
     return [id, used] as const
   })
-  return { slotKeys, counters }
+  const replaced = records(backup.replacedSlotKeys, 'replaced slot keys').flatMap(([id, entries]) => {
+    if (!POLL_ID.test(id) || !Array.isArray(entries)) throw new Error(`The backup's replaced slot keys for poll ${id} are malformed.`)
+    return entries.map((entry: { key?: unknown; replacedAt?: unknown; stagingCounter?: unknown }): ReplacedCopy => {
+      const used = entry?.stagingCounter
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        !isHexBelow(entry.key, SECP256K1_ORDER, true) ||
+        typeof entry.replacedAt !== 'number' ||
+        !Number.isSafeInteger(entry.replacedAt) ||
+        entry.replacedAt < 0 ||
+        (used !== undefined && (typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0))
+      ) {
+        throw new Error(`The backup's replaced slot keys for poll ${id} are malformed.`)
+      }
+      return { e3Id: id, replacedAt: entry.replacedAt, key: entry.key as Hex, ...(used ? { stagingCounter: used } : {}) }
+    })
+  })
+  return { slotKeys, counters, replaced }
 }
 
 /** The polls where the file's slot key is not the one this browser holds: {@link importSecrets} keeps the browser's unless it is told to replace it. */
@@ -110,8 +166,8 @@ export function restoreConflicts(json: string, storage: BackupStorage = localSto
  */
 export function importSecrets(json: string, storage: BackupStorage = localStorage, replace: ReadonlySet<string> = new Set()): RestoreSummary {
   // Check everything before writing anything, so a bad file changes nothing.
-  const { slotKeys, counters } = parseBackup(json)
-  const summary: RestoreSummary = { restored: [], stagingCounters: 0, conflicts: [], replaced: [] }
+  const { slotKeys, counters, replaced } = parseBackup(json)
+  const summary: RestoreSummary = { restored: [], stagingCounters: 0, conflicts: [], replaced: [], keptCopies: 0 }
   const conflicting = new Set<string>()
   for (const [id, key] of slotKeys) {
     const existing = heldKey(storage, id)
@@ -120,6 +176,9 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
       summary.restored.push(id)
     } else if (existing.toLowerCase() !== key.toLowerCase()) {
       if (replace.has(id)) {
+        // The old key (and its count) stays in this browser as a replaced copy first: if that cannot be written, nothing is replaced.
+        const used = Number(storage.getItem(stagingCounterKey(BigInt(id))))
+        keepReplaced(storage, { e3Id: id, replacedAt: Date.now(), key: existing as Hex, ...(Number.isSafeInteger(used) && used > 0 ? { stagingCounter: used } : {}) })
         storage.setItem(slotKeyKey(BigInt(id)), key)
         storage.removeItem(stagingCounterKey(BigInt(id)))
         summary.replaced.push(id)
@@ -137,6 +196,11 @@ export function importSecrets(json: string, storage: BackupStorage = localStorag
     storage.setItem(stagingCounterKey(BigInt(id)), String(used))
     summary.stagingCounters++
   }
+  // Replaced keys of the file come back as copies, never as the active key; one the browser already holds (active or kept) is not copied again.
+  for (const copy of replaced) {
+    if (heldKey(storage, copy.e3Id)?.toLowerCase() === copy.key.toLowerCase()) continue
+    if (keepReplaced(storage, copy)) summary.keptCopies++
+  }
   return summary
 }
 
@@ -150,7 +214,7 @@ export type RestoreChoices = {
 
 /**
  * A restore that can replace keys: asks `decide` for each conflict, and if any is to be replaced it first has `keepCopy` save everything this
- * browser holds (same format as {@link exportSecrets}), so a replaced key is never lost. Nothing is written before a bad file is refused.
+ * browser holds (same format as {@link exportSecrets}); the replaced key also stays in the browser (`importSecrets`), so a download that is blocked loses nothing. Nothing is written before a bad file is refused.
  */
 export async function restoreBackup(json: string, storage: BackupStorage, { decide, keepCopy }: RestoreChoices): Promise<RestoreSummary> {
   const replace = new Set<string>()

@@ -118,12 +118,12 @@ const registration = (registered: boolean | undefined) => (registered === undefi
 
 /** The question asked when a backup holds another slot key than this browser for a poll: what the census says of each is what tells them apart. */
 function conflictQuestion(e3Id: string, existing?: boolean, backup?: boolean) {
-  return `Replace this browser's slot key for poll ${e3Id} with the one in the backup?\n\nThe key now in this browser will be erased from it (a copy of everything this browser holds is downloaded first).\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces it. Cancel keeps this browser's key.`
+  return `Replace this browser's slot key for poll ${e3Id} with the one in the backup?\n\nThe key now in this browser is kept as a replaced copy (in this browser and in backups you download), and a copy of everything this browser holds is downloaded.\n\nThe key in this browser ${registration(existing)}.\nThe key in the backup ${registration(backup)}.\n\nOK replaces it. Cancel keeps this browser's key.`
 }
 
 /** Asked on top when the replacement would drop a registration for a key the census does not know. */
 function registeredKeyWarning(e3Id: string) {
-  return `Poll ${e3Id}: the key in this browser IS registered and the backup's key is NOT.\n\nReplacing it means this browser can no longer vote in this poll, unless you restore the copy that was just downloaded.\n\nReplace it anyway?`
+  return `Poll ${e3Id}: the key in this browser IS registered and the backup's key is NOT.\n\nReplacing it means this browser can no longer vote in this poll with that registration. A copy of the old key is kept in this browser and downloaded.\n\nReplace it anyway?`
 }
 
 /** What a restore did, and for each poll it brought a key for, whether that key is in the poll's census. */
