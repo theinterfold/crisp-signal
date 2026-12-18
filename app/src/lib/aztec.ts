@@ -171,6 +171,21 @@ export const invalidateLogs = () => {
   logsCache = undefined
 }
 
+/**
+ * Which of `slots` are in a poll's census, from the contract's public logs (a slot is an EVM address and the census is public).
+ * `undefined` when the logs cannot be read: the answer is a courtesy to a voter restoring a backup, never a gate.
+ */
+export async function registeredSlots(e3Id: bigint, slots: Address[]): Promise<boolean[] | undefined> {
+  try {
+    const { members } = await loadRound(e3Id)
+    const census = new Set(members.map((member) => member.toLowerCase()))
+    return slots.map((slot) => census.has(slot.toLowerCase()))
+  } catch (e) {
+    console.warn('Could not check the census of poll', e3Id, e)
+    return undefined
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Browser-persisted secrets: one EVM "slot" key per poll. No Aztec account is kept: every transaction is sent from a fresh one.
 // ---------------------------------------------------------------------------------------------------------------
