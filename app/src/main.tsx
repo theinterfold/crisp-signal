@@ -21,7 +21,7 @@ import('./App')
   .catch((error: unknown) =>
     root.render(
       <div className="container" style={{ padding: '64px 24px' }}>
-        <h1>CRISP Signal is not configured</h1>
+        <h1>CRISP Poll is not configured</h1>
         <p className="muted" style={{ marginTop: 12 }}>
           {error instanceof Error ? error.message : String(error)}
         </p>

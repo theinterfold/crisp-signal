@@ -33,10 +33,10 @@ export function Layout() {
       )}
       <header className="header">
         <div className="container">
-          <Link to="/" className="brand" aria-label="CRISP Signal home">
+          <Link to="/" className="brand" aria-label="CRISP Poll home">
             <InterfoldSymbol className="brand-symbol" />
             <InterfoldWordmark className="brand-wordmark" />
-            <span className="brand-product">CRISP Signal</span>
+            <span className="brand-product">CRISP Poll</span>
           </Link>
           <nav id="site-nav" className={menuOpen ? 'nav open' : 'nav'} aria-label="Main">
             <NavLink to="/" end>
