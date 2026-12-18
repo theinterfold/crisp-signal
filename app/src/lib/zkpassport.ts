@@ -153,7 +153,7 @@ export async function requestPassportProof(
   const [{ ZKPassport, NullifierType }, { getProofData }, qrcode] = await Promise.all([import('@zkpassport/sdk'), import('@zkpassport/utils'), import('qrcode')])
   const zkPassport = new ZKPassport(domain)
   let query = await zkPassport.request({
-    name: 'CRISP Signal',
+    name: 'CRISP Poll',
     purpose,
     scope,
     mode: 'compressed',

@@ -16,7 +16,7 @@ export type PollMetadata = {
 
 const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
 
-/** Accepts exactly a CRISP Signal poll document within the form's limits; anything else throws. */
+/** Accepts exactly a CRISP Poll document within the form's limits; anything else throws. */
 export function parseMetadata(value: unknown): PollMetadata {
   if (
     typeof value === 'object' &&
@@ -44,7 +44,7 @@ export function parseMetadata(value: unknown): PollMetadata {
       options: value.options,
     }
   }
-  throw new Error('Not a CRISP Signal poll document.')
+  throw new Error('Not a CRISP Poll document.')
 }
 
 /** The bytes a poll document is published as: the fields in a fixed order, no whitespace. Its CID (`lib/cid.ts`) is what the board stores. */

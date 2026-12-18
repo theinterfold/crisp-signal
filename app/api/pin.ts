@@ -1,5 +1,5 @@
 // Vercel function: pins a poll's metadata on Pinata, so the Pinata key never reaches the browser.
-// It pins only documents that parse as CRISP Signal polls within the form's limits.
+// It pins only documents that parse as CRISP Poll polls within the form's limits.
 // Vercel runs this as plain Node ESM, which needs the file extension; TypeScript and Vite map it to .ts.
 import { parseMetadata } from '../src/lib/metadata.js'
 import { callerIp, fromOwnSite, MAX_BODY_BYTES, PinLimiter, readBoundedText } from './_guard.js'
@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     metadata = parseMetadata(JSON.parse(raw))
   } catch {
-    return json(400, { error: 'The request is not a CRISP Signal poll document.' })
+    return json(400, { error: 'The request is not a CRISP Poll document.' })
   }
 
   const res = await fetch('https://api.pinata.cloud/pinning/pinJSONToIPFS', {
