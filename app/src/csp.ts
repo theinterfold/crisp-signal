@@ -68,13 +68,14 @@ export function contentSecurityPolicy(hosts: CspHosts): string {
  * Hosts the static header allows. A `<meta>` policy does not govern a worker's own script (a worker takes the policy of its response),
  * so `vercel.json` sends a policy as a header too, for every page and script, and a header cannot depend on the build: this is a superset
  * of what any default build connects to (the Interfold's own domain for the CRISP servers, dRPC for the Aztec nodes and Ethereum, the
- * public Ethereum endpoint, the Pinata gateway). Both policies apply, so a page is bound by the narrower one. A build whose own hosts are
- * not covered here fails (`uncoveredBy`), so a different node or gateway means editing the header in `vercel.json` too.
+ * public and Alchemy Ethereum endpoints, the Pinata gateway). Both policies apply, so a page is bound by the narrower one. A build whose
+ * own hosts are not covered here fails (`uncoveredBy`), so a different node or gateway means editing the header in `vercel.json` too.
  */
 export const HEADER_CONNECT_HOSTS = [
   'https://*.theinterfold.com',
   'https://*.drpc.org',
   'https://ethereum-rpc.publicnode.com',
+  'https://eth-mainnet.g.alchemy.com',
   'https://gateway.pinata.cloud',
   // A dedicated Pinata gateway (`<name>.mypinata.cloud`), which the production project's VITE_IPFS_GATEWAY names.
   'https://*.mypinata.cloud',
