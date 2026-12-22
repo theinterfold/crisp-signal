@@ -2,6 +2,7 @@ import { getAddress, isAddress, type Address, type Hex } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
 import { DEFAULT_HOSTS } from './networkDefaults'
 import { isAztecAddress, mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } from './networkEnv'
+import { parsePollIds } from './curation'
 
 /*
  * One build serves one network, chosen by `VITE_NETWORK` (`testnet`, the default, or `mainnet`):
@@ -198,6 +199,12 @@ export const SIBLING_SITE = NETWORK.sibling
 /** IPFS reads go through this gateway (the same on both networks: polls' metadata is pinned the same way). */
 export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway).replace(/\/?$/, '/')
 export const WALLETCONNECT_PROJECT_ID: string | undefined = env.VITE_WALLETCONNECT_PROJECT_ID || undefined
+
+/** The landing page's polls, in order, and the polls this site does not show (`src/curation.ts`). */
+export const FEATURED_POLL_IDS: readonly bigint[] = parsePollIds('VITE_FEATURED_POLLS', env.VITE_FEATURED_POLLS)
+const hiddenPollIds = new Set(parsePollIds('VITE_HIDDEN_POLLS', env.VITE_HIDDEN_POLLS).map(String))
+export const isHiddenPoll = (id: bigint) => hiddenPollIds.has(id.toString())
+export const isFeaturedPoll = (id: bigint) => !isHiddenPoll(id) && FEATURED_POLL_IDS.includes(id)
 
 /** The config id a request of this parameter set and committee size must expect; throws for a combination Interfold has no id for. */
 export function cryptoConfigId(paramSet: number, committeeSize: number): Hex {

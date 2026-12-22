@@ -308,7 +308,8 @@ export function CreatePollPage() {
       if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
       const [created] = parseEventLogs({ abi: crispSignalAztecAbi, eventName: 'PollCreated', logs: receipt.logs })
       await queryClient.invalidateQueries({ queryKey: ['polls'] })
-      navigate(`/poll/${created.args.pollId}`)
+      // The poll page offers its link to share: polls are unlisted, so voters find it only through the creator.
+      navigate(`/poll/${created.args.pollId}`, { state: { created: true } })
     } catch (e) {
       setError(errorMessage(e))
     } finally {

@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from '@phosphor-icons/react'
-import { BOARD_ADDRESS } from '../config'
+import { BOARD_ADDRESS, isFeaturedPoll, isHiddenPoll } from '../config'
 import { countryNames, eligibilityChips, errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
@@ -20,6 +20,29 @@ import { ExplorerLink } from '../components/ExplorerLink'
 // The wallet stack loads only for the creator of a failed poll.
 const CreatorRefund = lazy(() => import('../components/CreatorRefund'))
 
+/** The poll's link: polls are unlisted, so voters reach a poll only through it. */
+function ShareLink({ id }: { id: bigint }) {
+  const url = `${window.location.origin}/poll/${id}`
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      // No clipboard permission: the link stays selectable in the field.
+      setCopied(false)
+    }
+  }
+  return (
+    <div className="input-group">
+      <input className="input" readOnly value={url} aria-label="Poll link" onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" className="btn secondary" onClick={() => void copy()}>
+        {copied ? 'Copied' : 'Copy link'}
+      </button>
+    </div>
+  )
+}
+
 /** A poll that is open or about to open: ballots are coming, so the prover is prepared while the voter reads. */
 const warmsUp = (phase: Phase) => phase === 'open' || phase === 'preparing' || phase === 'scheduled'
 
@@ -29,7 +52,10 @@ function parseId(raw: string | undefined) {
 
 export function PollPage() {
   const id = parseId(useParams().id)
-  const poll = usePoll(id)
+  const created = (useLocation().state as { created?: boolean } | null)?.created === true
+  // A hidden poll is not read at all: this site does not show it (`src/curation.ts`).
+  const hidden = id !== undefined && isHiddenPoll(id)
+  const poll = usePoll(hidden ? undefined : id)
   const metadata = useQuery({
     queryKey: ['metadata', poll.data?.metadataCid],
     queryFn: () => fetchMetadata(poll.data!.metadataCid),
@@ -47,8 +73,18 @@ export function PollPage() {
     // Idempotent, in the background and without proving: the vote, mask and registration flows reuse what it prepares.
     if (warm && paramSet !== undefined) void warmUp(paramSet)
   }, [warm, paramSet])
+  useEffect(() => {
+    // Polls are unlisted: search engines index only the featured ones, so they do not become the feed this site does not have.
+    if (id === undefined || isFeaturedPoll(id)) return
+    const robots = document.createElement('meta')
+    robots.name = 'robots'
+    robots.content = 'noindex'
+    document.head.appendChild(robots)
+    return () => robots.remove()
+  }, [id])
 
   if (id === undefined) return <Notice tone="error">That is not a poll id.</Notice>
+  if (hidden) return <Notice tone="warning">Poll #{id.toString()} is not available on this site.</Notice>
   if (poll.error)
     return (
       <Notice tone="error">
@@ -67,7 +103,7 @@ export function PollPage() {
   return (
     <>
       <Link to="/" className="crumb">
-        <ArrowLeft size={14} /> Polls
+        <ArrowLeft size={14} /> Home
       </Link>
       <div className="detail-grid">
         <div>
@@ -83,6 +119,8 @@ export function PollPage() {
             <p className="meta">
               {timing(phase, p.opensAt, p.closesAt, now)} · Created by <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
             </p>
+            {created && <Notice tone="success">Your poll is created. It is unlisted: share this link with your voters.</Notice>}
+            <ShareLink id={p.id} />
             {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
             {optionMismatch && (
               <Notice tone="error">

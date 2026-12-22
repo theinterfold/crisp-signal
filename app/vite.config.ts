@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { MAX_BODY_BYTES } from './api/_guard'
 import { contentSecurityPolicy, uncoveredBy } from './src/csp'
+import { curationProblems } from './src/curation'
 import { DEFAULT_HOSTS } from './src/networkDefaults'
 import { mainnetEnvError, mainnetEnvProblems, parseNetwork, testnetEnvProblems } from './src/networkEnv'
 
@@ -91,6 +92,8 @@ function requireNetworkEnv(): Plugin {
     name: 'crisp-signal-network-env',
     config(_, { mode }) {
       const env = loadEnv(mode, process.cwd(), 'VITE_')
+      const curation = curationProblems(env)
+      if (curation.length > 0) throw new Error(['The poll curation is malformed:', ...curation.map((p) => `  - ${p}`)].join('\n'))
       if (parseNetwork(env.VITE_NETWORK) !== 'mainnet') {
         const testnetProblems = testnetEnvProblems(env)
         if (testnetProblems.length > 0) throw new Error(['The testnet build has a malformed variable:', ...testnetProblems.map((p) => `  - ${p}`)].join('\n'))

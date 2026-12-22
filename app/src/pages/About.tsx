@@ -72,7 +72,7 @@ export function AboutPage() {
           Create a poll
         </Link>
         <Link to="/" className="btn secondary">
-          Browse polls
+          Featured polls
         </Link>
         <span className="meta" style={{ marginLeft: 'auto' }}>
           <a href="https://github.com/theinterfold/crisp-signal">Technical docs</a> · <a href="https://docs.theinterfold.com/CRISP/introduction">About CRISP</a>

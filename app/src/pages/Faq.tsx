@@ -25,6 +25,11 @@ const FAQ: { question: string; answer: ReactNode }[] = [
     answer: 'A secret vote is not a hidden one. Registration and ballot activity are observable, and device access, network metadata or timing may reveal participation.',
   },
   {
+    question: 'Why can I not browse every poll?',
+    answer:
+      'Polls are unlisted: a poll creator shares its link with voters, and the home page shows a few featured polls. Unlisted is not private: every poll is public on Ethereum and IPFS, where anyone can find it.',
+  },
+  {
     question: 'Do I need a crypto wallet?',
     answer: 'No. Voters need no wallet and fees are sponsored. Only poll creators connect a wallet.',
   },
