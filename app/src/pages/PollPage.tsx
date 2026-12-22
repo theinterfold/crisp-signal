@@ -2,13 +2,13 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, isFeaturedPoll, isHiddenPoll } from '../config'
+import { BOARD_ADDRESS, isFeaturedPoll, isHiddenPoll, SIBLING_SITE } from '../config'
 import { countryNames, eligibilityChips, errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
 import { labelsProblemOf } from '../lib/metadata'
 import { phaseOf, type Phase } from '../lib/phase'
-import { NationalityMode, usePoll, useRulesCheck, type Poll } from '../lib/polls'
+import { isUnknownPoll, NationalityMode, usePoll, useRulesCheck, type Poll } from '../lib/polls'
 import { Notice, PhaseBadge, Results } from '../components/PollBits'
 import { ResultStatus } from '../components/ResultStatus'
 import { VotePanel } from '../components/VotePanel'
@@ -95,6 +95,21 @@ export function PollPage() {
           </Suspense>
         )}
       </>
+    )
+  if (poll.error && isUnknownPoll(poll.error))
+    return (
+      <div className="card empty">
+        <h2>There is no poll #{id.toString()} here</h2>
+        <p>Check the link you were given. A testnet poll's link works only on the testnet site, and a production poll's only on production.</p>
+        <div className="row" style={{ justifyContent: 'center' }}>
+          <Link to="/" className="btn">
+            Home
+          </Link>
+          <a href={`${SIBLING_SITE.url}/poll/${id}`} className="btn secondary">
+            {SIBLING_SITE.label}
+          </a>
+        </div>
+      </div>
     )
   if (poll.error)
     return (
