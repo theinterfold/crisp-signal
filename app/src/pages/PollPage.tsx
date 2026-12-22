@@ -101,11 +101,12 @@ export function PollPage() {
       <div className="card empty">
         <h2>There is no poll #{id.toString()} here</h2>
         <p>Check the link you were given. A testnet poll's link works only on the testnet site, and a production poll's only on production.</p>
+        {/* The other site's home, not its poll with this number: each board numbers its own polls, so that would be another poll. */}
         <div className="row" style={{ justifyContent: 'center' }}>
           <Link to="/" className="btn">
             Home
           </Link>
-          <a href={`${SIBLING_SITE.url}/poll/${id}`} className="btn secondary">
+          <a href={SIBLING_SITE.url} className="btn secondary">
             {SIBLING_SITE.label}
           </a>
         </div>
