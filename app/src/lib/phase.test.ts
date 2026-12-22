@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { E3Stage } from './abi'
-import { countByFilter, matchesFilter, sortPolls } from './filters'
 import { phaseOf } from './phase'
 import type { AztecStatus } from './polls'
 
@@ -54,34 +53,3 @@ describe('phaseOf: no ballots', () => {
   })
 })
 
-describe('filters and sorting', () => {
-  it('groups phases', () => {
-    expect(matchesFilter('preparing', 'upcoming')).toBe(true)
-    expect(matchesFilter('scheduled', 'upcoming')).toBe(true)
-    expect(matchesFilter('decrypting', 'counting')).toBe(true)
-    expect(matchesFilter('stalled', 'failed')).toBe(true)
-    expect(matchesFilter('no-ballots', 'failed')).toBe(false)
-    expect(matchesFilter('final', 'all')).toBe(true)
-    expect(countByFilter(['open', 'open', 'tallying', 'no-ballots'])).toMatchObject({ all: 4, open: 2, counting: 1, 'no-ballots': 1, failed: 0 })
-  })
-  const items = [
-    { poll: { createdAt: 1, closesAt: 50 }, phase: 'final' as const },
-    { poll: { createdAt: 2, closesAt: 300 }, phase: 'open' as const },
-    { poll: { createdAt: 3, closesAt: 200 }, phase: 'open' as const },
-    { poll: { createdAt: 4, closesAt: 100 }, phase: 'tallying' as const },
-  ]
-  it('sorts', () => {
-    const ids = (sort: 'newest' | 'closing' | 'closed') => sortPolls(items, sort, 150).map((i) => i.poll.createdAt)
-    expect(ids('newest')).toEqual([4, 3, 2, 1])
-    expect(ids('closing')).toEqual([3, 2, 4, 1])
-    expect(ids('closed')).toEqual([4, 1, 3, 2])
-  })
-  it('puts closed polls before open ones under "recently closed"', () => {
-    const mixed = [
-      { poll: { createdAt: 1, closesAt: 90 }, phase: 'final' as const },
-      { poll: { createdAt: 2, closesAt: 110 }, phase: 'open' as const },
-      { poll: { createdAt: 3, closesAt: 40 }, phase: 'final' as const },
-    ]
-    expect(sortPolls(mixed, 'closed', 100).map((i) => i.poll.createdAt)).toEqual([1, 3, 2])
-  })
-})

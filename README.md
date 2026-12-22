@@ -40,7 +40,9 @@ sequenceDiagram
   Aztec CRISP program, passing `abi.encode(numOptions, 1, minAge, allowMockDocuments,
   nationalityMode, countries, nationalityCommitment)`. It is the E3 requester, so it pulls the Interfold
   fee from the creator and forwards any refund of a failed round (`claimRefund`). The metadata CID and a
-  poll list live in the board.
+  poll list live in the board. The app does not show that list: polls are unlisted, creators share a poll's
+  link, and the home page shows only the polls the operator features (`VITE_FEATURED_POLLS`). Unlisted is
+  not private: anyone can read every poll from the board.
 - **Eligibility rules** are fixed per poll: a minimum age (up to 99) and a nationality rule, none, only
   these countries, or all but these (1 to 200 ICAO alpha-3 codes, picked in the create page; mock
   documents carry `ZKR`). The program announces them in its `RoundRules` event and the poll page shows
@@ -249,6 +251,8 @@ one, if a required one is missing or malformed (an optional URL that is set, inc
 | `VITE_MAINNET_AZTEC_EXPLORER_URL` | build | no | default `https://aztecscan.xyz` |
 | `VITE_IPFS_GATEWAY` | build | no | default `https://gateway.pinata.cloud/ipfs/` |
 | `VITE_WALLETCONNECT_PROJECT_ID` | build | no (poll creators only) | a Reown project id that allows `poll.theinterfold.com` |
+| `VITE_FEATURED_POLLS` | build | no | comma-separated poll ids the home page shows, in order; unset shows none. Change it and redeploy to curate |
+| `VITE_HIDDEN_POLLS` | build | no | comma-separated poll ids this site does not show, even by link (moderation): no content and no voting here, so hiding an open poll ends voting through this site; the creator of a failed round can still claim the refund. They stay public on chain and IPFS. The list is in the bundle, so anyone can read which ids are hidden |
 | `PINATA_JWT` | runtime (the `/api/pin` function), never bundled | yes for poll creation (without it `/api/pin` answers 503) | a Pinata key scoped to `pinJSONToIPFS` |
 | `NODE_OPTIONS` | build | recommended | `--max-old-space-size=8192` |
 

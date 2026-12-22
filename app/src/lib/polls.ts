@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeAbiParameters, type Address } from 'viem'
-import { BOARD_ADDRESS, INTERFOLD_ADDRESS, IS_MAINNET, PINNED_DEPLOYMENT } from '../config'
+import { BOARD_ADDRESS, FEATURED_POLL_IDS, INTERFOLD_ADDRESS, IS_MAINNET, isHiddenPoll, PINNED_DEPLOYMENT } from '../config'
 import { assertPinnedProgram } from './deployment'
 import { crispAztecProgramAbi, crispSignalAztecAbi, E3Stage, interfoldAbi } from './abi'
 import { loadPassportSdk, loadRound, type RoundTxs } from './aztec'
@@ -224,9 +224,9 @@ async function hydrateOne(id: bigint, p: BoardPoll, withAztec: boolean): Promise
 const PAGE_SIZE = 50
 
 /**
- * Every poll, newest first, read a page of the board at a time so the list's filters and counts see all of them. The list reads
- * Ethereum only, so it loads without the Aztec stack: a poll's Aztec status is read on its own page.
- * (Each poll costs a few reads: if the board grows to thousands of polls, page the list instead of loading it whole.)
+ * Every poll, newest first, read a page of the board at a time: the vote panel names a board's polls by number from it. It reads
+ * Ethereum only, so it loads without the Aztec stack. (Each poll costs a few reads: if the board grows to thousands of polls, read
+ * only the numbers it needs.)
  */
 export async function loadPolls(): Promise<Poll[]> {
   let before = await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'pollCount' })
@@ -259,7 +259,31 @@ export async function loadPoll(id: bigint): Promise<Poll> {
 export const useRulesCheck = (poll: Pick<Poll, 'e3Id' | 'rules'>) =>
   useQuery({ queryKey: ['rules-check', poll.e3Id.toString()], queryFn: () => checkRules(poll.rules), staleTime: Infinity })
 
+/**
+ * The featured polls (`FEATURED_POLL_IDS` without hidden ones), in the configured order. Ethereum reads only, like {@link loadPolls}. An
+ * id the board does not have (its `getPoll` reverts) is left out and logged, so one mistyped id does not empty the landing page; any
+ * other failure fails the load, so the page reports it instead of showing no polls.
+ */
+export async function loadFeaturedPolls(): Promise<Poll[]> {
+  const ids = FEATURED_POLL_IDS.filter((id) => !isHiddenPoll(id))
+  const settled = await Promise.allSettled(
+    ids.map(async (id) => hydrateOne(id, await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'getPoll', args: [id] }), false)),
+  )
+  return settled.flatMap((result, i) => {
+    if (result.status === 'fulfilled') return [result.value]
+    if (!isUnknownPoll(result.reason)) throw result.reason
+    console.warn(`Featured poll #${ids[i]} is not on the board`, result.reason)
+    return []
+  })
+}
+
+/** `getPoll` reverted: the board has no poll with that id (an RPC or network failure is not this). */
+const isUnknownPoll = (error: unknown) => error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError) !== null
+
 export const usePolls = () => useQuery({ queryKey: ['polls'], queryFn: () => loadPolls(), refetchInterval: 30_000 })
+
+/** Under `['polls']`, so whatever refreshes the poll list refreshes these too. */
+export const useFeaturedPolls = () => useQuery({ queryKey: ['polls', 'featured'], queryFn: loadFeaturedPolls, refetchInterval: 30_000 })
 
 export const usePoll = (id: bigint | undefined) =>
   useQuery({

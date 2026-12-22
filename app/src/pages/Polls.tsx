@@ -1,41 +1,23 @@
-import { Link, useSearchParams } from 'react-router-dom'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from '@phosphor-icons/react'
 import { MiniBar, Notice, PhaseBadge } from '../components/PollBits'
+import { parsePollRef } from '../curation'
 import { eligibilityChips, errorMessage, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
-import { countByFilter, FILTER_EMPTY, FILTER_LABEL, FILTERS, matchesFilter, parseFilter, parseSort, SORT_LABEL, SORTS, sortPolls, type Filter, type Sort } from '../lib/filters'
 import { fetchMetadata } from '../lib/ipfs'
 import { phaseOf, type Phase } from '../lib/phase'
-import { usePolls, type Poll } from '../lib/polls'
+import { useFeaturedPolls, type Poll } from '../lib/polls'
 
+/** Polls are unlisted: the landing page shows the featured ones and opens any other from its link or number. */
 export function PollsPage() {
-  const polls = usePolls()
-  const [params, setParams] = useSearchParams()
-  const filter = parseFilter(params.get('status'))
-  const sort = parseSort(params.get('sort'))
+  const polls = useFeaturedPolls()
 
   // Every card follows the clock: a poll's phase changes when voting opens or closes, and the list is re-read then.
   const queryClient = useQueryClient()
   const boundaries = (polls.data ?? []).flatMap((poll) => [poll.opensAt, poll.closesAt])
   const now = useNow(boundaries, () => queryClient.invalidateQueries({ queryKey: ['polls'] }))
-  const items = (polls.data ?? []).map((poll) => ({ poll, phase: phaseOf(poll, now) }))
-  const counts = countByFilter(items.map((item) => item.phase))
-  const shown = sortPolls(
-    items.filter((item) => matchesFilter(item.phase, filter)),
-    sort,
-    now,
-  )
-
-  // Defaults stay out of the URL; each change is a history entry, so Back undoes it.
-  const update = (next: { status?: Filter; sort?: Sort }) => {
-    const status = next.status ?? filter
-    const order = next.sort ?? sort
-    const query = new URLSearchParams()
-    if (status !== 'all') query.set('status', status)
-    if (order !== 'newest') query.set('sort', order)
-    setParams(query)
-  }
 
   return (
     <>
@@ -47,54 +29,55 @@ export function PollsPage() {
         </Link>
       </header>
 
+      <OpenPoll />
+
+      <span className="section-label">Featured polls</span>
       {polls.isPending && <p className="muted">Loading polls…</p>}
       {polls.error && <Notice tone="error">Could not load polls: {errorMessage(polls.error)}</Notice>}
       {polls.data?.length === 0 && (
         <div className="card empty">
-          <h2>No polls yet</h2>
-          <p>Be the first to ask a question.</p>
-          <Link to="/create" className="btn">
-            Create a poll
-          </Link>
+          <h2>No featured polls right now</h2>
+          <p>Polls are shared by link. Open one above, or create your own and share its link.</p>
         </div>
       )}
       {polls.data && polls.data.length > 0 && (
         <section className="card flush">
-          <div className="list-controls">
-            <div className="filter-row" role="group" aria-label="Filter by status">
-              {FILTERS.map((f) => (
-                <button type="button" key={f} className={`filter-chip${f === filter ? ' active' : ''}`} aria-pressed={f === filter} onClick={() => update({ status: f })}>
-                  {FILTER_LABEL[f]} <span className="count">{counts[f]}</span>
-                </button>
-              ))}
-            </div>
-            <label className="sort-select">
-              <span className="sort-label">Sort</span>
-              <select value={sort} onChange={(e) => update({ sort: parseSort(e.target.value) })}>
-                {SORTS.map((s) => (
-                  <option key={s} value={s}>
-                    {SORT_LABEL[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {shown.length === 0 && (
-            <div className="empty" style={{ borderTop: '1px solid var(--stroke)' }}>
-              <h2>{FILTER_EMPTY[filter]}</h2>
-              <button type="button" className="btn secondary" onClick={() => update({ status: 'all' })}>
-                Show all polls
-              </button>
-            </div>
-          )}
           <div className="poll-list">
-            {shown.map(({ poll, phase }) => (
-              <PollRow key={poll.id.toString()} poll={poll} phase={phase} now={now} />
+            {polls.data.map((poll) => (
+              <PollRow key={poll.id.toString()} poll={poll} phase={phaseOf(poll, now)} now={now} />
             ))}
           </div>
         </section>
       )}
     </>
+  )
+}
+
+/** Opens a poll someone shared: its link, or its number. */
+function OpenPoll() {
+  const navigate = useNavigate()
+  const [value, setValue] = useState('')
+  const [invalid, setInvalid] = useState(false)
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const ref = parsePollRef(value, window.location.host)
+    setInvalid(ref === undefined)
+    if (ref === undefined) return
+    // A link to another site (the other network's board) opens there: the same id here would be another poll.
+    if ('url' in ref) window.location.assign(ref.url)
+    else navigate(`/poll/${ref.id}`)
+  }
+  return (
+    <form className="card field" onSubmit={submit}>
+      <label htmlFor="open-poll">Have a poll link?</label>
+      <div className="input-group">
+        <input id="open-poll" className="input" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Paste a poll link or number" autoComplete="off" />
+        <button type="submit" className="btn secondary">
+          Open
+        </button>
+      </div>
+      {invalid && <span className="hint error">That is not a poll link or number.</span>}
+    </form>
   )
 }
 

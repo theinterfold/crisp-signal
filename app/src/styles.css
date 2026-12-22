@@ -481,6 +481,10 @@ main {
   margin-top: 16px;
 }
 
+.card + .section-label {
+  margin-top: 32px;
+}
+
 .card.flush {
   padding: 0;
   overflow: hidden;
@@ -1376,6 +1380,10 @@ main {
   margin-bottom: 20px;
 }
 
+.poll-head .notice + .input-group {
+  margin-top: 10px;
+}
+
 /* About and FAQ */
 
 .doc {
@@ -1496,125 +1504,6 @@ main {
   color: var(--mint);
 }
 
-/* Poll list filters */
-
-.list-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 24px;
-}
-
-.filter-row {
-  display: flex;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 2px 0;
-}
-
-.filter-row::-webkit-scrollbar {
-  display: none;
-}
-
-.filter-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--stroke);
-  background: var(--paper);
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease), color var(--duration) var(--ease);
-}
-
-.filter-chip:hover {
-  border-color: var(--stroke-hover);
-  color: var(--ink);
-}
-
-.filter-chip.active {
-  background: var(--paper);
-  border-color: var(--ink);
-  box-shadow: 0 0 0 1px var(--ink);
-  color: var(--ink);
-}
-
-.filter-chip .count {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.6;
-}
-
-/* The sort control is a native <select> (keyboard and screen-reader behaviour for free) with the browser chrome removed, the label
- * inside the box and a chevron drawn in CSS. */
-.sort-select {
-  flex: none;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  border: 1px solid var(--stroke);
-  border-radius: var(--radius);
-  background: var(--paper);
-  font-size: 13px;
-  transition: border-color var(--duration) var(--ease);
-}
-
-.sort-select:hover {
-  border-color: var(--stroke-hover);
-}
-
-.sort-select:focus-within {
-  border-color: var(--ink);
-}
-
-.sort-label {
-  padding-left: 12px;
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.sort-select::after {
-  content: '';
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin-top: -5px;
-  border-right: 1.5px solid var(--ink);
-  border-bottom: 1.5px solid var(--ink);
-  transform: rotate(45deg);
-  pointer-events: none;
-}
-
-.sort-select select {
-  appearance: none;
-  -webkit-appearance: none;
-  align-self: stretch;
-  min-height: 0;
-  margin: 0;
-  padding: 0 32px 0 6px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--ink);
-  font-size: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  outline: none;
-}
-
 /* Phones: the nav becomes a menu, columns stack, tap targets reach 44px */
 
 @media (max-width: 880px) {
@@ -1662,26 +1551,6 @@ main {
   }
   .nav a.btn {
     padding: 0 16px;
-  }
-}
-
-@media (max-width: 760px) {
-  .list-controls {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 16px;
-  }
-  .filter-chip {
-    min-height: 44px;
-  }
-  .sort-select {
-    min-height: 44px;
-  }
-  .sort-select select {
-    flex: 1;
-    /* 16px keeps iOS Safari from zooming in on focus. */
-    font-size: 16px;
   }
 }
 
