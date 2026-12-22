@@ -277,8 +277,9 @@ export async function loadFeaturedPolls(): Promise<Poll[]> {
   })
 }
 
-/** `getPoll` reverted: the board has no poll with that id (an RPC or network failure is not this). */
-const isUnknownPoll = (error: unknown) => error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError) !== null
+/** The board refused the id with `UnknownPoll`: it has no such poll (an RPC or network failure is not this). */
+export const isUnknownPoll = (error: unknown) =>
+  error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError && e.data?.errorName === 'UnknownPoll') !== null
 
 export const usePolls = () => useQuery({ queryKey: ['polls'], queryFn: () => loadPolls(), refetchInterval: 30_000 })
 
