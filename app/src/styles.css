@@ -1384,6 +1384,10 @@ main {
   margin-top: 10px;
 }
 
+.poll-head > .input-group {
+  margin-bottom: 20px;
+}
+
 /* About and FAQ */
 
 .doc {
