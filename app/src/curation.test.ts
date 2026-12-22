@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { curationProblems, parsePollIds, parsePollRef } from './curation'
+import { curationProblems, parsePollIds, parsePollRef as parse } from './curation'
 
 describe('parsePollIds', () => {
   it('reads a comma-separated list in order, allowing spaces', () => {
@@ -22,6 +22,8 @@ describe('parsePollIds', () => {
 
 describe('parsePollRef', () => {
   const HERE = 'poll.theinterfold.com'
+  const SIBLING = 'poll-testnet.theinterfold.com'
+  const parsePollRef = (input: string, host: string) => parse(input, host, SIBLING)
   it('reads a number, #number or a link to this site as a poll here', () => {
     expect(parsePollRef('12', HERE)).toEqual({ id: 12n })
     expect(parsePollRef(' #12 ', HERE)).toEqual({ id: 12n })
@@ -38,5 +40,10 @@ describe('parsePollRef', () => {
     expect(parsePollRef('https://poll.theinterfold.com/create', HERE)).toBeUndefined()
     expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra', HERE)).toBeUndefined()
     expect(parsePollRef('javascript:alert(1)//poll/12', HERE)).toBeUndefined()
+  })
+  it('refuses links to any other host, and plain http to the sibling', () => {
+    expect(parsePollRef('https://evil.example/poll/1', HERE)).toBeUndefined()
+    expect(parsePollRef('evil.example/poll/1', HERE)).toBeUndefined()
+    expect(parsePollRef('http://poll-testnet.theinterfold.com/poll/1', HERE)).toBeUndefined()
   })
 })

@@ -29,9 +29,10 @@ export function curationProblems(env: Record<string, string | undefined>): strin
 
 /**
  * Where what someone pastes to open a poll leads: a bare `12` or `#12` is poll 12 here; a link ending in `/poll/12` is poll 12 here
- * only when its host is `host` (this site), else the link itself, as it names another site's board (e.g. testnet and production).
+ * when its host is `host` (this site), or that link when its host is `siblingHost` (the other network's site, whose board has its own
+ * ids). A link to any other host is not a poll link: the box must not send voters to a site they pasted by mistake or were given.
  */
-export function parsePollRef(input: string, host: string): { id: bigint } | { url: string } | undefined {
+export function parsePollRef(input: string, host: string, siblingHost: string): { id: bigint } | { url: string } | undefined {
   const text = input.trim()
   const bare = /^#?(\d+)$/.exec(text)
   if (bare) return { id: BigInt(bare[1]) }
@@ -43,5 +44,6 @@ export function parsePollRef(input: string, host: string): { id: bigint } | { ur
   }
   const path = /^\/poll\/(\d+)\/?$/.exec(url.pathname)
   if (!path || (url.protocol !== 'https:' && url.protocol !== 'http:')) return undefined
-  return url.host === host ? { id: BigInt(path[1]) } : { url: url.href }
+  if (url.host === host) return { id: BigInt(path[1]) }
+  return url.host === siblingHost && url.protocol === 'https:' ? { url: url.href } : undefined
 }
