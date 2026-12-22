@@ -277,9 +277,13 @@ export async function loadFeaturedPolls(): Promise<Poll[]> {
   })
 }
 
-/** The board refused the id with `UnknownPoll`: it has no such poll (an RPC or network failure is not this). */
+/**
+ * The board refused the id: it has no such poll. `getPoll` reverts only with `UnknownPoll`, which some RPC endpoints pass on without
+ * its data, so a revert with no data and no reason counts too. An RPC or network failure is not a revert and does not.
+ */
 export const isUnknownPoll = (error: unknown) =>
-  error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError && e.data?.errorName === 'UnknownPoll') !== null
+  error instanceof BaseError &&
+  error.walk((e) => e instanceof ContractFunctionRevertedError && (e.data?.errorName === 'UnknownPoll' || (e.data === undefined && e.reason === undefined))) !== null
 
 export const usePolls = () => useQuery({ queryKey: ['polls'], queryFn: () => loadPolls(), refetchInterval: 30_000 })
 
@@ -291,5 +295,7 @@ export const usePoll = (id: bigint | undefined) =>
     queryKey: ['poll', id?.toString()],
     queryFn: () => loadPoll(id!),
     enabled: id !== undefined,
-    refetchInterval: 15_000,
+    // An id the board does not have stays unknown: no retry, and no re-reading every 15 s.
+    retry: (failures, error) => !isUnknownPoll(error) && failures < 1,
+    refetchInterval: (query) => (isUnknownPoll(query.state.error) ? false : 15_000),
   })
