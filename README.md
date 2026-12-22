@@ -252,7 +252,7 @@ one, if a required one is missing or malformed (an optional URL that is set, inc
 | `VITE_IPFS_GATEWAY` | build | no | default `https://gateway.pinata.cloud/ipfs/` |
 | `VITE_WALLETCONNECT_PROJECT_ID` | build | no (poll creators only) | a Reown project id that allows `poll.theinterfold.com` |
 | `VITE_FEATURED_POLLS` | build | no | comma-separated poll ids the home page shows, in order; unset shows none. Change it and redeploy to curate |
-| `VITE_HIDDEN_POLLS` | build | no | comma-separated poll ids this site does not show, even by link (moderation); they stay public on chain and IPFS |
+| `VITE_HIDDEN_POLLS` | build | no | comma-separated poll ids this site does not show, even by link (moderation); they stay public on chain and IPFS. The list is in the bundle, so anyone can read which ids are hidden |
 | `PINATA_JWT` | runtime (the `/api/pin` function), never bundled | yes for poll creation (without it `/api/pin` answers 503) | a Pinata key scoped to `pinJSONToIPFS` |
 | `NODE_OPTIONS` | build | recommended | `--max-old-space-size=8192` |
 
