@@ -60,9 +60,12 @@ function OpenPoll() {
   const [invalid, setInvalid] = useState(false)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const id = parsePollRef(value)
-    setInvalid(id === undefined)
-    if (id !== undefined) navigate(`/poll/${id}`)
+    const ref = parsePollRef(value, window.location.host)
+    setInvalid(ref === undefined)
+    if (ref === undefined) return
+    // A link to another site (the other network's board) opens there: the same id here would be another poll.
+    if ('url' in ref) window.location.assign(ref.url)
+    else navigate(`/poll/${ref.id}`)
   }
   return (
     <form className="card field" onSubmit={submit}>

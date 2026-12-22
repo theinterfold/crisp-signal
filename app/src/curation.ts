@@ -27,9 +27,21 @@ export function curationProblems(env: Record<string, string | undefined>): strin
   })
 }
 
-/** The poll id in what someone pastes to open a poll: `12`, `#12`, or a link ending in `/poll/12`. */
-export function parsePollRef(input: string): bigint | undefined {
+/**
+ * Where what someone pastes to open a poll leads: a bare `12` or `#12` is poll 12 here; a link ending in `/poll/12` is poll 12 here
+ * only when its host is `host` (this site), else the link itself, as it names another site's board (e.g. testnet and production).
+ */
+export function parsePollRef(input: string, host: string): { id: bigint } | { url: string } | undefined {
   const text = input.trim()
-  const match = /^#?(\d+)$/.exec(text) ?? /\/poll\/(\d+)\/?(?:[?#].*)?$/.exec(text)
-  return match ? BigInt(match[1]) : undefined
+  const bare = /^#?(\d+)$/.exec(text)
+  if (bare) return { id: BigInt(bare[1]) }
+  let url: URL
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
+  } catch {
+    return undefined
+  }
+  const path = /^\/poll\/(\d+)\/?$/.exec(url.pathname)
+  if (!path || (url.protocol !== 'https:' && url.protocol !== 'http:')) return undefined
+  return url.host === host ? { id: BigInt(path[1]) } : { url: url.href }
 }

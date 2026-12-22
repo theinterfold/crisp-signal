@@ -261,7 +261,8 @@ export const useRulesCheck = (poll: Pick<Poll, 'e3Id' | 'rules'>) =>
 
 /**
  * The featured polls (`FEATURED_POLL_IDS` without hidden ones), in the configured order. Ethereum reads only, like {@link loadPolls}. An
- * id the board does not have is left out and logged, so one mistyped id does not empty the landing page.
+ * id the board does not have (its `getPoll` reverts) is left out and logged, so one mistyped id does not empty the landing page; any
+ * other failure fails the load, so the page reports it instead of showing no polls.
  */
 export async function loadFeaturedPolls(): Promise<Poll[]> {
   const ids = FEATURED_POLL_IDS.filter((id) => !isHiddenPoll(id))
@@ -270,10 +271,14 @@ export async function loadFeaturedPolls(): Promise<Poll[]> {
   )
   return settled.flatMap((result, i) => {
     if (result.status === 'fulfilled') return [result.value]
-    console.warn(`Featured poll #${ids[i]} could not be loaded`, result.reason)
+    if (!isUnknownPoll(result.reason)) throw result.reason
+    console.warn(`Featured poll #${ids[i]} is not on the board`, result.reason)
     return []
   })
 }
+
+/** `getPoll` reverted: the board has no poll with that id (an RPC or network failure is not this). */
+const isUnknownPoll = (error: unknown) => error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError) !== null
 
 export const usePolls = () => useQuery({ queryKey: ['polls'], queryFn: () => loadPolls(), refetchInterval: 30_000 })
 

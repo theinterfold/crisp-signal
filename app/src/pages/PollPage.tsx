@@ -53,13 +53,14 @@ function parseId(raw: string | undefined) {
 export function PollPage() {
   const id = parseId(useParams().id)
   const created = (useLocation().state as { created?: boolean } | null)?.created === true
-  // A hidden poll is not read at all: this site does not show it (`src/curation.ts`).
+  // This site shows nothing of a hidden poll (`src/curation.ts`): its metadata is not fetched and it cannot be voted on here. Its
+  // record is still read, so the creator of a failed round can claim the refund.
   const hidden = id !== undefined && isHiddenPoll(id)
-  const poll = usePoll(hidden ? undefined : id)
+  const poll = usePoll(id)
   const metadata = useQuery({
     queryKey: ['metadata', poll.data?.metadataCid],
     queryFn: () => fetchMetadata(poll.data!.metadataCid),
-    enabled: Boolean(poll.data),
+    enabled: Boolean(poll.data) && !hidden,
     staleTime: Infinity,
   })
 
@@ -68,7 +69,7 @@ export function PollPage() {
   const queryClient = useQueryClient()
   const now = useNow(poll.data ? [poll.data.opensAt, poll.data.closesAt] : [], () => queryClient.invalidateQueries({ queryKey: ['poll', id?.toString()] }))
   const paramSet = poll.data?.paramSet
-  const warm = poll.data !== undefined && warmsUp(phaseOf(poll.data, now))
+  const warm = poll.data !== undefined && !hidden && warmsUp(phaseOf(poll.data, now))
   useEffect(() => {
     // Idempotent, in the background and without proving: the vote, mask and registration flows reuse what it prepares.
     if (warm && paramSet !== undefined) void warmUp(paramSet)
@@ -84,7 +85,17 @@ export function PollPage() {
   }, [id])
 
   if (id === undefined) return <Notice tone="error">That is not a poll id.</Notice>
-  if (hidden) return <Notice tone="warning">Poll #{id.toString()} is not available on this site.</Notice>
+  if (hidden)
+    return (
+      <>
+        <Notice tone="warning">Poll #{id.toString()} is not available on this site.</Notice>
+        {poll.data && phaseOf(poll.data, now) === 'failed' && (
+          <Suspense fallback={null}>
+            <CreatorRefund poll={poll.data} />
+          </Suspense>
+        )}
+      </>
+    )
   if (poll.error)
     return (
       <Notice tone="error">
@@ -120,7 +131,7 @@ export function PollPage() {
               {timing(phase, p.opensAt, p.closesAt, now)} · Created by <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
             </p>
             {created && <Notice tone="success">Your poll is created. It is unlisted: share this link with your voters.</Notice>}
-            <ShareLink id={p.id} />
+            <ShareLink key={p.id.toString()} id={p.id} />
             {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
             {optionMismatch && (
               <Notice tone="error">

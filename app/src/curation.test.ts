@@ -21,16 +21,22 @@ describe('parsePollIds', () => {
 })
 
 describe('parsePollRef', () => {
-  it('reads a number, #number or a poll link', () => {
-    expect(parsePollRef('12')).toBe(12n)
-    expect(parsePollRef(' #12 ')).toBe(12n)
-    expect(parsePollRef('https://poll.theinterfold.com/poll/12')).toBe(12n)
-    expect(parsePollRef('poll.theinterfold.com/poll/12/?x=1')).toBe(12n)
+  const HERE = 'poll.theinterfold.com'
+  it('reads a number, #number or a link to this site as a poll here', () => {
+    expect(parsePollRef('12', HERE)).toEqual({ id: 12n })
+    expect(parsePollRef(' #12 ', HERE)).toEqual({ id: 12n })
+    expect(parsePollRef('https://poll.theinterfold.com/poll/12', HERE)).toEqual({ id: 12n })
+    expect(parsePollRef('poll.theinterfold.com/poll/12/?x=1', HERE)).toEqual({ id: 12n })
+  })
+  it('keeps a link to another site, which names another board', () => {
+    expect(parsePollRef('https://poll-testnet.theinterfold.com/poll/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/poll/12' })
+    expect(parsePollRef('poll-testnet.theinterfold.com/poll/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/poll/12' })
   })
   it('refuses anything else', () => {
-    expect(parsePollRef('')).toBeUndefined()
-    expect(parsePollRef('twelve')).toBeUndefined()
-    expect(parsePollRef('https://poll.theinterfold.com/create')).toBeUndefined()
-    expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra')).toBeUndefined()
+    expect(parsePollRef('', HERE)).toBeUndefined()
+    expect(parsePollRef('twelve', HERE)).toBeUndefined()
+    expect(parsePollRef('https://poll.theinterfold.com/create', HERE)).toBeUndefined()
+    expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra', HERE)).toBeUndefined()
+    expect(parsePollRef('javascript:alert(1)//poll/12', HERE)).toBeUndefined()
   })
 })
