@@ -76,6 +76,24 @@ describe('/api/pin', () => {
     await expect(readBoundedText(request({ body: JSON.stringify(doc()) }))).resolves.toBe(JSON.stringify(doc()))
   })
 
+  it('pins a voter list where such polls exist, and nothing else as one', async () => {
+    const { POST } = await import('../api/pin')
+    const { parseMembers } = await import('./lib/voterList')
+    const { members } = parseMembers(Array.from({ length: 1000 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`).join(' '))
+    const voters = (body: unknown) => {
+      const { headers } = request()
+      return new Request(`${SITE}/api/pin?kind=voters`, { method: 'POST', headers, body: JSON.stringify(body) })
+    }
+    const list = { schema: 'crisp-signal/voters@1', addresses: members }
+    expect((await POST(voters(list))).status).toBe(200)
+    expect((await POST(voters(doc()))).status).toBe(400)
+    expect((await POST(voters({ ...list, addresses: ['nope'] }))).status).toBe(400)
+    expect((await POST(request({ body: JSON.stringify({ ...list, addresses: members.slice(0, 2) }) }))).status).toBe(400)
+    vi.stubEnv('VITE_NETWORK', 'mainnet')
+    expect((await POST(voters(list))).status).toBe(404)
+    expect(pinned).toBe(1)
+  })
+
   it('limits one caller, not the others, and says when to come back', async () => {
     const { POST } = await import('../api/pin')
     const { MAX_PINS_PER_IP } = await import('../api/_guard')

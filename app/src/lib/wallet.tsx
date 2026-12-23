@@ -7,8 +7,8 @@ import { injected, walletConnect } from 'wagmi/connectors'
 import { CHAIN, RPC_URL, WALLETCONNECT_PROJECT_ID } from '../config'
 
 /*
- * The wallet stack (wagmi, ConnectKit, WalletConnect) is only for creators: voters never connect a wallet. It is loaded with the
- * pages that use it (creating a poll, claiming a failed poll's refund), not with the app.
+ * The wallet stack (wagmi, ConnectKit, WalletConnect) is for creators and for the voters of voter-list polls: other voters never connect
+ * a wallet. It is loaded with the pages that use it (creating a poll, claiming a failed poll's refund, a voter-list poll), not with the app.
  */
 
 // ConnectKit resolves ENS names on mainnet, and when mainnet is missing from the config it builds its

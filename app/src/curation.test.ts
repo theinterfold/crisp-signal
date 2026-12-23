@@ -41,6 +41,11 @@ describe('parsePollRef', () => {
     expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra', HERE)).toBeUndefined()
     expect(parsePollRef('javascript:alert(1)//poll/12', HERE)).toBeUndefined()
   })
+  it('tells a voter-list poll from the poll with the same number', () => {
+    expect(parsePollRef('https://poll.theinterfold.com/members/12', HERE)).toEqual({ id: 12n, members: true })
+    expect(parsePollRef('https://poll-testnet.theinterfold.com/members/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/members/12' })
+    expect(parsePollRef('https://evil.example/members/12', HERE)).toBeUndefined()
+  })
   it('refuses links to any other host, and plain http to the sibling', () => {
     expect(parsePollRef('https://evil.example/poll/1', HERE)).toBeUndefined()
     expect(parsePollRef('evil.example/poll/1', HERE)).toBeUndefined()

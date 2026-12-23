@@ -6,7 +6,7 @@ import type { Plugin as EsbuildPlugin } from 'esbuild'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
-import { MAX_BODY_BYTES } from './api/_guard'
+import { MAX_LIST_BYTES } from './src/lib/voterList'
 import { contentSecurityPolicy, uncoveredBy } from './src/csp'
 import { curationProblems } from './src/curation'
 import { DEFAULT_HOSTS } from './src/networkDefaults'
@@ -53,11 +53,11 @@ function apiFunctions(): Plugin {
           let size = 0
           for await (const chunk of req) {
             size += (chunk as Buffer).length
-            // Same budget as production: stop buffering as soon as it is passed.
-            if (size > MAX_BODY_BYTES) {
+            // The function applies its own, tighter limits.
+            if (size > MAX_LIST_BYTES) {
               res.statusCode = 413
               res.setHeader('Content-Type', 'application/json')
-              return res.end(JSON.stringify({ error: 'Poll metadata is too large.' }))
+              return res.end(JSON.stringify({ error: 'The document is too large.' }))
             }
             chunks.push(chunk as Buffer)
           }
@@ -69,7 +69,7 @@ function apiFunctions(): Plugin {
           const headers = new Headers()
           for (const [name, value] of Object.entries(req.headers)) if (typeof value === 'string') headers.set(name, value)
           const response: Response = await POST(
-            new Request(`http://${req.headers.host ?? 'localhost'}/api/pin`, { method: 'POST', headers, body: Buffer.concat(chunks) }),
+            new Request(`http://${req.headers.host ?? 'localhost'}/api/pin${(req.url ?? '').replace(/^\//, '')}`, { method: 'POST', headers, body: Buffer.concat(chunks) }),
           )
           res.statusCode = response.status
           res.setHeader('Content-Type', response.headers.get('Content-Type') ?? 'application/json')
@@ -138,7 +138,7 @@ function contentSecurityPolicyTag(): Plugin {
       const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
       const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
       const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
-      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway })
+      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway, members: mainnet ? undefined : [DEFAULT_HOSTS.membersCrispServer, DEFAULT_HOSTS.membersRpc] })
       // The header of `vercel.json` also applies and cannot depend on the build: refuse a build whose hosts it would block.
       const vercel = JSON.parse(readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
       const header = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy')?.value ?? ''

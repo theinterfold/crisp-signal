@@ -66,7 +66,7 @@ function OpenPoll() {
     if (ref === undefined) return
     // A link to another site (the other network's board) opens there: the same id here would be another poll.
     if ('url' in ref) window.location.assign(ref.url)
-    else navigate(`/poll/${ref.id}`)
+    else navigate(`/${ref.members ? 'members' : 'poll'}/${ref.id}`)
   }
   return (
     <form className="card field" onSubmit={submit}>

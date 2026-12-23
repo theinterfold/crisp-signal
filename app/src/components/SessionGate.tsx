@@ -1,0 +1,55 @@
+import { MAX_LIST_SIZE } from '../lib/voterList'
+import type { Gate, Voters } from '../lib/sessionNodes'
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** Picks who can vote in a voter-list poll: Session node operators, their stakers, extra addresses, or a mix. */
+export function SessionGate({ gate, onChange, voters }: { gate: Gate; onChange: (gate: Gate) => void; voters?: Voters }) {
+  const set = (change: Partial<Gate>) => onChange({ ...gate, ...change })
+  return (
+    <>
+      <label className="toggle">
+        <input type="checkbox" checked={gate.operators} onChange={(e) => set({ operators: e.target.checked })} />
+        <span>
+          <strong>Session node operators</strong>
+          <span className="hint">One vote each, however many nodes they run.</span>
+        </span>
+      </label>
+      {gate.operators && (
+        <div className="field">
+          <label htmlFor="min-nodes">Running at least this many nodes</label>
+          <input id="min-nodes" className="input" type="number" min={1} value={gate.minNodes} onChange={(e) => set({ minNodes: Math.max(1, Math.floor(Number(e.target.value))) })} />
+        </div>
+      )}
+      <label className="toggle">
+        <input type="checkbox" checked={gate.contributors} onChange={(e) => set({ contributors: e.target.checked })} />
+        <span>
+          <strong>Staking contributors</strong>
+          <span className="hint">People who stake in someone else's node and run none themselves.</span>
+        </span>
+      </label>
+      {gate.contributors && (
+        <div className="field">
+          <label htmlFor="min-stake">Staking at least this much SESH</label>
+          <input id="min-stake" className="input" type="number" min={0} step="any" value={gate.minStake} onChange={(e) => set({ minStake: Math.max(0, Number(e.target.value)) })} />
+          <span className="hint">Each gets a full vote, and some stakes are tiny. A minimum keeps votes from being nearly free.</span>
+        </div>
+      )}
+      {(gate.operators || gate.contributors) && (
+        <div className="field">
+          <label htmlFor="nodes">Only these nodes (optional)</label>
+          <textarea id="nodes" className="textarea mono" value={gate.nodes} onChange={(e) => set({ nodes: e.target.value })} placeholder="Node ids or public keys" spellCheck={false} />
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor="extra">Extra addresses (optional)</label>
+        <textarea id="extra" className="textarea mono" value={gate.extra} onChange={(e) => set({ extra: e.target.value })} placeholder={'0x…\n0x…'} spellCheck={false} />
+      </div>
+      <p className="muted small">
+        {voters
+          ? `${plural(voters.members.length, 'voter', 'voters')} of ${MAX_LIST_SIZE.toLocaleString('en')} at most: ${plural(voters.operators, 'operator', 'operators')}, ${plural(voters.contributors, 'contributor', 'contributors')}, ${voters.extra} extra. The list is public on IPFS and cannot change once the poll is created.`
+          : 'Loading the Session nodes…'}
+      </p>
+    </>
+  )
+}

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { MEMBERS } from '../config'
 
 const FAQ: { question: string; answer: ReactNode }[] = [
   {
@@ -31,8 +32,17 @@ const FAQ: { question: string; answer: ReactNode }[] = [
   },
   {
     question: 'Do I need a crypto wallet?',
-    answer: 'No. Voters need no wallet and fees are sponsored. Only poll creators connect a wallet.',
+    answer: `No. Voters need no wallet and fees are sponsored. Only poll creators connect a wallet.${MEMBERS ? ' The exception is a voter-list poll.' : ''}`,
   },
+  ...(MEMBERS
+    ? [
+        {
+          question: 'What is a voter-list poll?',
+          answer:
+            "A pilot on this testnet: only the Ethereum addresses on a fixed list can vote, for example the people who run or stake in Session nodes. You vote by signing with the listed wallet. Your choice is secret and only the total is revealed, but anyone can see which addresses have a ballot. The list is public on IPFS, and its fingerprint is on Ethereum, so your browser can check that nobody changed it. Contract wallets, such as a Safe, cannot vote yet.",
+        },
+      ]
+    : []),
 ]
 
 export function FaqPage() {
