@@ -47,6 +47,7 @@ function apiFunctions(): Plugin {
     configureServer(server) {
       const env = loadEnv(server.config.mode, server.config.root, '')
       process.env.PINATA_JWT ??= env.PINATA_JWT
+      if (env.VITE_NETWORK) process.env.VITE_NETWORK ??= env.VITE_NETWORK
       server.middlewares.use('/api/pin', async (req, res) => {
         try {
           const chunks: Buffer[] = []

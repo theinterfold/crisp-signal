@@ -135,7 +135,7 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
       board: '0xa283592355d2556919E1E136fE22bFC33820e007',
       program: '0x1b3a9c730b3D46Db0f9A57938F84cE3B58E49De4',
       crispServerUrl: DEFAULT_HOSTS.membersCrispServer,
-      rpcUrl: DEFAULT_HOSTS.membersRpc,
+      rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.membersRpc,
     },
   }
 }

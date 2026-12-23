@@ -6,6 +6,7 @@ import { MembersVotePanel } from '../components/MembersVotePanel'
 import { ExplorerLink } from '../components/ExplorerLink'
 import { Notice, PhaseBadge, Results, StepRow } from '../components/PollBits'
 import { ShareLink } from '../components/ShareLink'
+import { E3Stage } from '../lib/abi'
 import { useNow } from '../lib/clock'
 import { errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { fetchMetadata } from '../lib/ipfs'
@@ -93,7 +94,7 @@ export function MembersPollPage() {
           <section className="card">
             <MembersVotePanel key={p.e3Id.toString()} poll={p} phase={phase} options={options} labelsProblem={labelsProblemOf(metadata, p.numOptions)} />
           </section>
-          {phase === 'failed' && (
+          {p.stage === E3Stage.Failed && (
             <Suspense fallback={null}>
               <RefundClaim poll={p} board={membersConfig().board} settle={p.e3Id} />
             </Suspense>

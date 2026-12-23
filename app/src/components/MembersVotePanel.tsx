@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle } from '@phosphor-icons/react'
 import type { SubmissionStage } from '@crisp-e3/sdk'
 import type { Address, Hex } from 'viem'
@@ -54,14 +54,35 @@ const useInputStatus = (poll: MembersPoll, receipt: MemberReceipt | undefined) =
     refetchInterval: (query) => (['counted', 'failed'].includes(query.state.data?.stage ?? '') ? false : 20_000),
   })
 
+/** Sends a commitment the server left to the voter's wallet. */
+function useCommit(poll: MembersPoll) {
+  const { address } = useAccount()
+  const { writeContractAsync } = useWriteContract()
+  return async (payload: Hex) => {
+    const hash = await writeContractAsync({ account: address, chainId: CHAIN.id, address: poll.program, abi: crispProgramAbi, functionName: 'publishInput', args: [poll.e3Id, payload] })
+    const { status } = await membersClient.waitForTransactionReceipt({ hash })
+    if (status !== 'success') throw new Error('The transaction that commits the ballot reverted.')
+  }
+}
+
 function Receipt({ kind, poll, receipt }: { kind: Kind; poll: MembersPoll; receipt: MemberReceipt }) {
   const status = useInputStatus(poll, receipt)
+  const commit = useCommit(poll)
+  const finish = useMutation({ mutationFn: commit, onSettled: () => status.refetch() })
   const stage = status.data?.stage
   const lost = stage === 'excluded' || stage === 'failed'
   return (
     <Notice tone={lost ? 'error' : 'success'}>
       {kind === 'vote' ? 'Ballot' : 'Mask'} sent {formatDate(Math.floor(receipt.at / 1000))}. {stage ? STAGE_TEXT[stage] : 'Checking where it stands…'}
       {lost && status.data?.retryOffered && ' Send it again.'}
+      {status.data?.commitment && !finish.isSuccess && (
+        <div>
+          <button type="button" className="link-btn" disabled={finish.isPending} onClick={() => finish.mutate(status.data!.commitment!)}>
+            {finish.isPending ? 'Confirm in your wallet…' : 'Send it from your wallet (costs gas)'}
+          </button>
+          {finish.error && <div>{errorMessage(finish.error)}</div>}
+        </div>
+      )}
     </Notice>
   )
 }
@@ -69,7 +90,7 @@ function Receipt({ kind, poll, receipt }: { kind: Kind; poll: MembersPoll; recei
 /** Votes with the connected wallet. Mounted per poll and per wallet, so nothing carries over when either changes. */
 function Ballot({ poll, list, phase, options, wallet, labelsProblem }: { poll: MembersPoll; list: VoterList; phase: Phase; options: string[]; wallet: Address; labelsProblem?: string }) {
   const { signTypedDataAsync } = useSignTypedData()
-  const { writeContractAsync } = useWriteContract()
+  const commit = useCommit(poll)
   const queryClient = useQueryClient()
   const [choice, setChoice] = useState<number>()
   const [running, setRunning] = useState<{ kind: Kind; step: MemberStep }>()
@@ -89,26 +110,24 @@ function Ballot({ poll, list, phase, options, wallet, labelsProblem }: { poll: M
     setError(undefined)
     setRunning({ kind, step: 'encrypting' })
     try {
-      const receipt = await submitMemberInput({
+      await submitMemberInput({
         poll,
         list,
         slot,
         option,
         sign: (ballot) => signTypedDataAsync({ account: wallet, ...ballot }),
-        commit: async (payload: Hex) => {
-          const hash = await writeContractAsync({ account: wallet, chainId: CHAIN.id, address: poll.program, abi: crispProgramAbi, functionName: 'publishInput', args: [poll.e3Id, payload] })
-          const { status } = await membersClient.waitForTransactionReceipt({ hash })
-          if (status !== 'success') throw new Error('The transaction that commits the ballot reverted.')
+        commit,
+        onAccepted: (receipt) => {
+          memberReceipt.set(kind, poll.e3Id, wallet, receipt)
+          if (kind === 'mask') setMask(receipt)
+          else {
+            setVote(receipt)
+            setChanging(false)
+            setChoice(undefined)
+          }
         },
         onStep: (step) => setRunning({ kind, step }),
       })
-      memberReceipt.set(kind, poll.e3Id, wallet, receipt)
-      if (kind === 'mask') setMask(receipt)
-      else {
-        setVote(receipt)
-        setChanging(false)
-        setChoice(undefined)
-      }
       await queryClient.invalidateQueries({ queryKey: ['members-poll', poll.id.toString()] })
     } catch (e) {
       console.error(`Sending the ${kind} failed`, e)
@@ -136,6 +155,7 @@ function Ballot({ poll, list, phase, options, wallet, labelsProblem }: { poll: M
       {vote && !changing && running?.kind !== 'vote' ? (
         <div className="stack" style={{ gap: 10 }}>
           <Receipt kind="vote" poll={poll} receipt={vote} />
+          {error?.kind === 'vote' && <Notice tone="error">{error.message}</Notice>}
           {open && replaceable && (
             <button className="link-btn muted small" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => setChanging(true)}>
               Vote again (the latest ballot counts)

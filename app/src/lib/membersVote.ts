@@ -56,6 +56,7 @@ export async function submitMemberInput({
   option,
   sign,
   commit,
+  onAccepted,
   onStep,
 }: {
   poll: MembersPoll
@@ -66,8 +67,10 @@ export async function submitMemberInput({
   sign: (ballot: BallotTypedData) => Promise<Hex>
   /** Sends the commitment from the voter's wallet, when the server's relay does not. */
   commit: (payload: Hex) => Promise<void>
+  /** The server has the ballot: from here on it is followed by its receipt, even if this page closes or a later step fails. */
+  onAccepted: (receipt: MemberReceipt) => void
   onStep: (step: MemberStep) => void
-}): Promise<MemberReceipt> {
+}): Promise<void> {
   const { crispServerUrl, rpcUrl } = membersConfig()
   onStep('encrypting')
   await ensureCircuits(poll.paramSet)
@@ -121,7 +124,7 @@ export async function submitMemberInput({
   let job = await sdk.broadcastVote(crispServerUrl, { e3Id: poll.e3Id, encodedProof })
   const jobId = job.job_id
   if (job.status === 'failed_broadcast' || !jobId) throw new Error(job.message ?? 'The CRISP server did not take the ballot.')
-  const receipt: MemberReceipt = { jobId, input: sdk.decodeInputIdentity(encodedProof), at: Date.now() }
+  onAccepted({ jobId, input: sdk.decodeInputIdentity(encodedProof), at: Date.now() })
 
   onStep('confirming')
   const deadline = Date.now() + COMMIT_WAIT_MS
@@ -133,10 +136,10 @@ export async function submitMemberInput({
   if (job.status === 'failed_broadcast') throw new Error(job.message ?? 'The CRISP server could not commit the ballot.')
   // The relay pays for a limited number of inputs. Past that the voter's wallet sends the commitment, which costs it gas.
   if (job.status === 'ready_for_commitment' && job.encoded_proof) await commit(job.encoded_proof as Hex)
-  return receipt
 }
 
-export type MemberInputStatus = { stage: SubmissionStage; retryOffered: boolean }
+/** `commitment` is there while the server waits for the voter's wallet to send it. */
+export type MemberInputStatus = { stage: SubmissionStage; retryOffered: boolean; commitment?: Hex }
 
 /** Where a submitted input stands: committed, chosen for its slot, published, counted. */
 export async function memberInputStatus(poll: Pick<MembersPoll, 'e3Id' | 'closesAt'>, { jobId, input }: MemberReceipt): Promise<MemberInputStatus> {
@@ -146,5 +149,6 @@ export async function memberInputStatus(poll: Pick<MembersPoll, 'e3Id' | 'closes
     sdk.getVoteAvailability(crispServerUrl, jobId).catch(() => undefined),
     sdk.getInputSelection(crispServerUrl, poll.e3Id, input),
   ])
-  return sdk.getSubmissionStage({ availability: job?.status ?? null, selection: selection ?? null, now: Math.floor(Date.now() / 1000), commitmentDeadline: poll.closesAt })
+  const status = sdk.getSubmissionStage({ availability: job?.status ?? null, selection: selection ?? null, now: Math.floor(Date.now() / 1000), commitmentDeadline: poll.closesAt })
+  return job?.status === 'ready_for_commitment' && job.encoded_proof ? { ...status, commitment: job.encoded_proof as Hex } : status
 }
