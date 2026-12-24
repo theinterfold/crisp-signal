@@ -16,7 +16,7 @@ const router = createBrowserRouter([
       { path: '/create', lazy: async () => ({ Component: (await import('./pages/CreatePoll')).CreatePollPage }) },
       { path: '/poll/:id', lazy: async () => ({ Component: (await import('./pages/PollPage')).PollPage }) },
       // The testnet pilot of voter-list polls: no such page on mainnet.
-      ...(import.meta.env.VITE_NETWORK !== 'mainnet' && MEMBERS ? [{ path: '/members/:id', lazy: async () => ({ Component: (await import('./pages/MembersPoll')).MembersPollPage }) }] : []),
+      ...(import.meta.env.VITE_NETWORK !== 'mainnet' && MEMBERS ? [{ path: '/list/:id', lazy: async () => ({ Component: (await import('./pages/MembersPoll')).MembersPollPage }) }] : []),
       { path: '/about', lazy: async () => ({ Component: (await import('./pages/About')).AboutPage }) },
       { path: '/faq', lazy: async () => ({ Component: (await import('./pages/Faq')).FaqPage }) },
     ],

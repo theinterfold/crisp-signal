@@ -5,29 +5,22 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IE3RefundManager, IInterfold} from "./interfaces/IInterfold.sol";
 
-/// @notice The part of `CRISPProgram` the board reads.
-interface ICrispProgram {
+/// @notice The part of `CRISPAztecListProgram` the board reads.
+interface ICrispListProgram {
     function interfold() external view returns (address);
 }
 
 /// @notice Creates CRISP polls that only the addresses of a fixed voter list can vote in. Testnet pilot.
-/// @dev Each poll is one Interfold E3 running `CRISPProgram` with `CensusMode.BY_REQUESTER`. The board holds the Merkle
-///      root of the poll's voters and the IPFS CID of their addresses. The CRISP server reads both from this contract,
-///      the requester (`getCensusCommitment`), rebuilds the root from the addresses and posts it to the program, which
-///      proves ballots against it. It could post another root, so clients compare the two.
+/// @dev Each poll is one Interfold E3 running `CRISPAztecListProgram`: the Merkle root of the voters goes with the request,
+///      the program sends it to Aztec, and the Aztec contract checks every ballot against it. No server posts or chooses it.
+///      The board also holds the IPFS CID of the addresses, from which voters rebuild the tree their proof needs.
 ///
-///      Nothing here checks that the document exists or rebuilds the root: if it does not, no root is posted and nobody
-///      can vote. A creator chooses who is on the list, so an app must work out for itself who that is.
+///      Nothing here checks that the document exists or rebuilds the root: if it does not, nobody can vote. A creator
+///      chooses who is on the list, so an app must work out for itself who that is.
 ///
 ///      Ballots are secret, but the address each one belongs to is public.
 contract CrispSignalMembers {
     using SafeERC20 for IERC20;
-
-    /// @dev `CRISPProgram.CreditMode.CONSTANT`, the only one a requester census may use: one vote per address.
-    uint256 internal constant CREDIT_MODE_CONSTANT = 0;
-    uint256 internal constant CREDITS = 1;
-    /// @dev `CRISPProgram.CensusMode.BY_REQUESTER`.
-    uint256 internal constant CENSUS_MODE_BY_REQUESTER = 1;
 
     struct Poll {
         uint256 e3Id;
@@ -40,12 +33,11 @@ contract CrispSignalMembers {
     }
 
     /// @param censusRoot Root of the lean incremental Merkle tree (Poseidon, BN254) over `hash(address, 1)` of every
-    ///        voter, in ascending order of address.
+    ///        voter, in the order of the published list. The program refuses zero and anything that is not a field element.
     /// @param censusCid IPFS CID of `{"addresses": ["0x…", …]}`, the voters.
     /// @param metadataCid IPFS CID of the poll's title, description and option labels.
     /// @param numOptions Number of options, 2 to 10 (CRISP's limit).
-    /// @param inputWindow Unix seconds `[start, end]`. The program takes ballots until its availability window
-    ///        before `end` (`inputCommitmentDeadline`).
+    /// @param inputWindow Unix seconds `[start, end]`: when Aztec takes ballots.
     /// @param maxFee The most the creator pays, in fee-token units.
     struct PollRequest {
         uint256 censusRoot;
@@ -64,8 +56,6 @@ contract CrispSignalMembers {
     address public immutable CRISP_PROGRAM;
 
     Poll[] internal _polls;
-    /// @dev Poll id + 1, so an E3 this board did not request reads as zero.
-    mapping(uint256 e3Id => uint256) internal _pollOf;
     /// @notice The refund manager Interfold snapshotted for a poll's E3; its owner may replace the global one later.
     mapping(uint256 pollId => address) public refundManagerOf;
 
@@ -85,14 +75,13 @@ contract CrispSignalMembers {
     error MissingMetadata();
     error FeeAboveMax(uint256 fee, uint256 maxFee);
     error UnknownPoll(uint256 pollId);
-    error UnknownE3(uint256 e3Id);
     error NotCreator(address caller);
 
     constructor(IInterfold interfold, address crispProgram) {
         if (block.chainid == 1) revert TestnetOnly();
         if (
             address(interfold).code.length == 0 || crispProgram.code.length == 0
-                || ICrispProgram(crispProgram).interfold() != address(interfold)
+                || ICrispListProgram(crispProgram).interfold() != address(interfold)
         ) revert InvalidConfiguration();
         INTERFOLD = interfold;
         CRISP_PROGRAM = crispProgram;
@@ -111,16 +100,7 @@ contract CrispSignalMembers {
             e3Program: CRISP_PROGRAM,
             paramSet: r.paramSet,
             computeProviderParams: r.computeProviderParams,
-            // token, minimum voting power, options, credit mode, credits, census mode, divisor. No token is read.
-            customParams: abi.encode(
-                address(0),
-                uint256(0),
-                r.numOptions,
-                CREDIT_MODE_CONSTANT,
-                CREDITS,
-                CENSUS_MODE_BY_REQUESTER,
-                uint256(0)
-            ),
+            customParams: abi.encode(r.numOptions, r.censusRoot),
             expectedFeeToken: feeToken,
             expectedCryptoConfigId: r.expectedCryptoConfigId,
             maxFee: r.maxFee
@@ -141,17 +121,8 @@ contract CrispSignalMembers {
                 e3Id, msg.sender, feeToken, uint64(block.timestamp), r.censusRoot, r.censusCid, r.metadataCid
             )
         );
-        _pollOf[e3Id] = pollId + 1;
         refundManagerOf[pollId] = INTERFOLD.e3RefundManager();
         emit PollCreated(pollId, e3Id, msg.sender, r.censusRoot, r.censusCid, r.metadataCid);
-    }
-
-    /// @notice The voters of a round, for the CRISP server: their root and where their addresses are. Never changes for an E3.
-    function getCensusCommitment(uint256 e3Id) external view returns (uint256 root, string memory cid) {
-        uint256 plusOne = _pollOf[e3Id];
-        if (plusOne == 0) revert UnknownE3(e3Id);
-        Poll storage poll = _polls[plusOne - 1];
-        return (poll.censusRoot, poll.censusCid);
     }
 
     /// @notice Claims the requester refund of a failed poll and forwards it to the poll's creator.

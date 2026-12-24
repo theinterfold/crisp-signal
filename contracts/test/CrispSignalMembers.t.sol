@@ -33,53 +33,22 @@ contract CrispSignalMembersTest is Test {
         r.maxFee = type(uint256).max;
     }
 
-    function test_createPoll_declaresARequesterCensusWithOneVoteEach() public {
+    function test_createPoll_requestsTheRoundWithTheRootOfTheList() public {
         vm.prank(creator);
         (uint256 pollId, uint256 e3Id) = board.createPoll(_request(7));
 
-        assertEq(board.getPoll(pollId).e3Id, e3Id);
-        assertEq(board.getPoll(pollId).creator, creator);
+        CrispSignalMembers.Poll memory poll = board.getPoll(pollId);
+        assertEq(poll.e3Id, e3Id);
+        assertEq(poll.creator, creator);
+        assertEq(poll.censusRoot, 7);
+        assertEq(poll.censusCid, CENSUS_CID);
         assertEq(token.balanceOf(creator), 900e6);
         assertEq(token.balanceOf(address(board)), 0);
         assertEq(token.allowance(address(board), address(interfold)), 0);
-        // `CRISPProgram._initRound` decodes this tuple.
-        (
-            address census,
-            uint256 floor,
-            uint256 options,
-            uint256 creditMode,
-            uint256 credits,
-            uint256 mode,
-            uint256 divisor
-        ) = abi.decode(
-            interfold.last().customParams, (address, uint256, uint256, uint256, uint256, uint256, uint256)
-        );
-        assertEq(census, address(0));
-        assertEq(floor, 0);
+        // `CRISPAztecListProgram._initRound` decodes this pair.
+        (uint256 options, uint256 root) = abi.decode(interfold.last().customParams, (uint256, uint256));
         assertEq(options, 3);
-        assertEq(creditMode, 0);
-        assertEq(credits, 1);
-        assertEq(mode, 1);
-        assertEq(divisor, 0);
-    }
-
-    /// The server reads this some time after the request, so nothing done later may change its answer.
-    function test_getCensusCommitment_staysThatOfThePoll() public {
-        vm.startPrank(creator);
-        (, uint256 e3Id) = board.createPoll(_request(7));
-        CrispSignalMembers.PollRequest memory r = _request(8);
-        r.censusCid = "other";
-        (, uint256 other) = board.createPoll(r);
-        vm.stopPrank();
-
-        (uint256 root, string memory cid) = board.getCensusCommitment(e3Id);
         assertEq(root, 7);
-        assertEq(cid, CENSUS_CID);
-        (root, cid) = board.getCensusCommitment(other);
-        assertEq(root, 8);
-        assertEq(cid, "other");
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.UnknownE3.selector, other + 1));
-        board.getCensusCommitment(other + 1);
     }
 
     function test_createPoll_refusesAMissingCensusAndAFeeAboveTheCap() public {

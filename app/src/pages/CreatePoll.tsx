@@ -7,13 +7,13 @@ import { Plus, Trash } from '@phosphor-icons/react'
 import { BOARD_ADDRESS, CHAIN, COMMITTEE_SIZES, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, FEE_TOKEN, INTERFOLD_ADDRESS, IS_MAINNET, MEMBERS, PARAM_SET } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
-import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispProgramAbi, crispSignalAztecAbi, crispSignalMembersAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
+import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, crispSignalMembersAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
 import { errorMessage, formatDuration, OPTION_COLORS } from '../lib/format'
 import { DurationInput } from '../components/DurationInput'
 import { SessionGate } from '../components/SessionGate'
 import { loadDeployment, loadPassportSdk } from '../lib/aztec'
 import { uploadMetadata, uploadVoterList } from '../lib/ipfs'
-import { censusOf, membersClient, membersConfig } from '../lib/members'
+import { censusOf, loadMembersDeployment, membersClient, membersConfig } from '../lib/members'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
 import { useSessionNodes, votersOf, type Gate } from '../lib/sessionNodes'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
@@ -27,8 +27,6 @@ const DAY = 86400
 const MIN_DURATION = 5 * MINUTE
 /** What follows the close of voting before results: Aztec's epoch proof, the root's trip to Ethereum, the compute, the decryption. */
 const RESULT_DELAY = '1–3 hours'
-/** A voter-list poll's: the program's three hours to publish the last ballots, the compute, the decryption. */
-const LIST_RESULT_DELAY = '3–5 hours'
 /** Time between filling in the form and the transaction landing, kept free under the network's cap. */
 const SUBMIT_SLACK = 10 * MINUTE
 /**
@@ -49,13 +47,13 @@ const COMMITTEES = [
 /** Covers the quote moving between the preview and the transaction (time passes, the window shrinks). */
 const FEE_SLACK_BPS = 200n
 
-/** Who may vote: people with a document (ZKPassport, on Aztec), or the addresses of a list (testnet pilot, `lib/members.ts`). */
+/** Who may vote: people with a document (ZKPassport), or the addresses of a list (testnet pilot, `lib/members.ts`). */
 type Audience = 'documents' | 'list'
 
 /** What the board stores of a voter list. */
 type Census = { censusRoot: bigint; censusCid: string }
 
-type Step = 'idle' | 'uploading' | 'committing' | 'listing' | 'approving' | 'creating'
+type Step = 'idle' | 'uploading' | 'committing' | 'listing' | 'approving' | 'creating' | 'opening'
 
 const STEP_LABEL: Record<Step, string> = {
   idle: '',
@@ -64,11 +62,12 @@ const STEP_LABEL: Record<Step, string> = {
   listing: 'Publishing the voter list to IPFS…',
   approving: 'Approve the fee token in your wallet…',
   creating: 'Confirm the poll in your wallet…',
+  opening: 'Opening your poll…',
 }
 
-function inputWindow(startDelay: number, duration: number, publishWindow: number): [bigint, bigint] {
+function inputWindow(startDelay: number, duration: number): [bigint, bigint] {
   const start = Math.floor(Date.now() / 1000) + startDelay
-  return [BigInt(start), BigInt(start + duration + publishWindow)]
+  return [BigInt(start), BigInt(start + duration)]
 }
 
 const when = (offsetSeconds: number) =>
@@ -99,62 +98,33 @@ type Setup = {
   /** Interfold's compute window must cover this: the time Aztec needs to deliver the input root. */
   remoteFinalityWindow: number
   computeWindow: number
-  /** Seconds the E3's window goes on after voting closes, to publish the last ballots (voter-list polls). */
-  publishWindow: number
 }
 
-/** The same for a voter-list poll, whose program runs on Ethereum alone. */
-async function loadListSetup(): Promise<Setup> {
-  const { board, program } = membersConfig()
+/** `list`: for a voter-list poll, whose board, program and Ethereum endpoint are its own. */
+async function loadSetup(list: boolean): Promise<Setup> {
+  const [board, client] = list ? [membersConfig().board, membersClient] : [BOARD_ADDRESS, publicClient]
   const interfold = { address: INTERFOLD_ADDRESS, abi: interfoldAbi } as const
-  const crisp = { address: program, abi: crispProgramAbi } as const
-  const [feeToken, timeouts, maxDuration, registry, publishWindow, minVotingDuration] = await Promise.all([
-    membersClient.readContract({ ...interfold, functionName: 'feeToken' }),
-    membersClient.readContract({ ...interfold, functionName: 'getTimeoutConfig' }),
-    membersClient.readContract({ ...interfold, functionName: 'maxDuration' }),
-    membersClient.readContract({ ...interfold, functionName: 'ciphernodeRegistry' }),
-    membersClient.readContract({ ...crisp, functionName: 'availabilityFinalizationWindow' }),
-    membersClient.readContract({ ...crisp, functionName: 'MIN_VOTING_DURATION' }),
-  ])
-  const [randomness, sortition] = await Promise.all([
-    membersClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
-    membersClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
-  ])
-  return {
-    board,
-    program,
-    feeToken,
-    keyReservation: Number(randomness + sortition + timeouts.dkgWindow),
-    maxSpan: Number(maxDuration - timeouts.computeWindow - timeouts.decryptionWindow - publishWindow),
-    minVotingDuration: Number(minVotingDuration),
-    remoteFinalityWindow: 0,
-    computeWindow: Number(timeouts.computeWindow),
-    publishWindow: Number(publishWindow),
-  }
-}
-
-async function loadSetup(): Promise<Setup> {
-  // `loadDeployment` reads the program from the board and its Aztec contract from the program, and refuses either if it is not the
-  // one this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
+  // Both read the program from the board and its Aztec contract from the program. `loadDeployment` refuses either if it is not the one
+  // this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
   const [{ program }, feeToken, timeouts, maxDuration, registry] = await Promise.all([
-    loadDeployment(),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'feeToken' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getTimeoutConfig' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'maxDuration' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'ciphernodeRegistry' }),
+    list ? loadMembersDeployment() : loadDeployment(),
+    client.readContract({ ...interfold, functionName: 'feeToken' }),
+    client.readContract({ ...interfold, functionName: 'getTimeoutConfig' }),
+    client.readContract({ ...interfold, functionName: 'maxDuration' }),
+    client.readContract({ ...interfold, functionName: 'ciphernodeRegistry' }),
   ])
   const [randomness, sortition, minVotingDuration, remoteFinalityWindow] = await Promise.all([
-    publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
-    publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
-    publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
-    publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
+    client.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
+    client.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
+    client.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
+    client.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
   ])
   // A pinned fee token is part of what the creator approves: never take another one from the Interfold.
   if (FEE_TOKEN && feeToken.toLowerCase() !== FEE_TOKEN.toLowerCase()) {
     throw new Error(`The Interfold charges in ${feeToken}, but this app expects ${FEE_TOKEN}.`)
   }
   return {
-    board: BOARD_ADDRESS,
+    board,
     program,
     feeToken,
     keyReservation: Number(randomness + sortition + timeouts.dkgWindow),
@@ -162,7 +132,6 @@ async function loadSetup(): Promise<Setup> {
     minVotingDuration: Number(minVotingDuration),
     remoteFinalityWindow: Number(remoteFinalityWindow),
     computeWindow: Number(timeouts.computeWindow),
-    publishWindow: 0,
   }
 }
 
@@ -221,7 +190,7 @@ export function CreatePollPage() {
   const [error, setError] = useState<string>()
   const [metadataCid, setMetadataCid] = useState<{ cid: string; json: string }>()
 
-  const setupRead = useQuery({ queryKey: ['setup', usesList], queryFn: usesList ? loadListSetup : loadSetup, staleTime: Infinity })
+  const setupRead = useQuery({ queryKey: ['setup', usesList], queryFn: () => loadSetup(usesList), staleTime: Infinity })
   const setup = setupRead.data
   const feeToken = setup?.feeToken
   // wagmi also lists mainnet (for ConnectKit's ENS lookups), so reads name the chain explicitly.
@@ -238,7 +207,7 @@ export function CreatePollPage() {
 
   const fee = useQuery({
     queryKey: ['quote', committeeSize, startDelay, duration, setup],
-    queryFn: () => quote(setup!, committeeSize, inputWindow(startDelay, duration, setup!.publishWindow)),
+    queryFn: () => quote(setup!, committeeSize, inputWindow(startDelay, duration)),
     enabled: Boolean(setup),
     refetchInterval: 30_000,
   })
@@ -342,7 +311,7 @@ export function CreatePollPage() {
       const census = voters && usesList ? await publishVoters(voters.members) : undefined
 
       // Quote the exact window the transaction will request, then allow a little drift.
-      const window = inputWindow(startDelay, duration, setup.publishWindow)
+      const window = inputWindow(startDelay, duration)
       const current = await quote(setup, committeeSize, window)
       const maxFee = current + (current * FEE_SLACK_BPS) / 10_000n
 
@@ -382,7 +351,8 @@ export function CreatePollPage() {
         const receipt = await membersClient.waitForTransactionReceipt({ hash: await writeContractAsync(request) })
         if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
         const [created] = parseEventLogs({ abi: crispSignalMembersAbi, eventName: 'PollCreated', logs: receipt.logs })
-        navigate(`/members/${created.args.pollId}`, { state: { created: true } })
+        setStep('opening')
+        navigate(`/list/${created.args.pollId}`, { state: { created: true } })
         return
       }
       const request = {
@@ -411,12 +381,13 @@ export function CreatePollPage() {
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
       const [created] = parseEventLogs({ abi: crispSignalAztecAbi, eventName: 'PollCreated', logs: receipt.logs })
+      setStep('opening')
       await queryClient.invalidateQueries({ queryKey: ['polls'] })
       // The poll page offers its link to share: polls are unlisted, so voters find it only through the creator.
       navigate(`/poll/${created.args.pollId}`, { state: { created: true } })
     } catch (e) {
       setError(errorMessage(e))
-    } finally {
+      // Only here: the poll page takes a moment to load, and a button that came back meanwhile would publish the poll again.
       setStep('idle')
     }
   }
@@ -490,7 +461,7 @@ export function CreatePollPage() {
                 </div>
                 {usesList && (
                   <span className="hint">
-                    Pilot. Each listed Ethereum address gets one vote, signed with its wallet. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.
+                    Pilot. Each listed Ethereum address gets one vote, signed with its wallet and cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.
                   </span>
                 )}
               </div>
@@ -574,7 +545,7 @@ export function CreatePollPage() {
                 {durationProblem ?? `Closes ${when(startDelay + duration)}.${latestClose !== undefined ? ` At most ${formatDuration(Math.max(0, latestClose - startDelay))} with this start.` : ''}`}
               </span>
             </div>
-            <p className="meta">Results arrive {usesList ? LIST_RESULT_DELAY : RESULT_DELAY} after voting closes.</p>
+            <p className="meta">Results arrive {RESULT_DELAY} after voting closes.</p>
             <div className="field">
               <span className="label">Committee</span>
               <div className="segmented">

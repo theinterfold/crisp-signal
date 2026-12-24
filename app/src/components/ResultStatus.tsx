@@ -1,6 +1,6 @@
 import { formatDate } from '../lib/format'
 import { useInputRootTx } from '../lib/explorer'
-import type { Poll } from '../lib/polls'
+import type { AztecStatus, Poll } from '../lib/polls'
 import { ExplorerLink } from './ExplorerLink'
 import { StepRow } from './PollBits'
 
@@ -14,8 +14,10 @@ const EPOCH_PROOF_MAX_SECONDS = 2 * 60 * 60
 
 const time = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 
+type ClosedPoll = Pick<Poll, 'program' | 'e3Id' | 'closesAt' | 'rootSubmitted'> & { aztec?: Pick<AztecStatus, 'closed'> & { txs: { closed?: string } } }
+
 /** What is known about a closed poll's way to a result: closed on Aztec, the root on Ethereum, the compute. */
-export function ResultStatus({ poll, now, noBallots = false }: { poll: Poll; now: number; noBallots?: boolean }) {
+export function ResultStatus({ poll, now, noBallots = false }: { poll: ClosedPoll; now: number; noBallots?: boolean }) {
   const rootTx = useInputRootTx(poll)
   const { aztec, rootSubmitted, closesAt } = poll
   const closed = aztec?.closed ?? false

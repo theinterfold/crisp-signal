@@ -1,5 +1,8 @@
 import { E3Stage } from './abi'
-import type { Poll } from './polls'
+import type { AztecStatus, Poll } from './polls'
+
+/** What a poll's phase is read from; voter-list polls have it too (`members.ts`). */
+type PhaseFacts = Pick<Poll, 'stage' | 'opensAt' | 'closesAt' | 'rootSubmitted' | 'numInputs'> & { aztec?: Pick<AztecStatus, 'keyPublished' | 'closed' | 'inputs'> }
 
 export type Phase = 'preparing' | 'scheduled' | 'open' | 'tallying' | 'decrypting' | 'final' | 'failed' | 'stalled' | 'no-ballots'
 
@@ -8,7 +11,7 @@ export type Phase = 'preparing' | 'scheduled' | 'open' | 'tallying' | 'decryptin
  * arrives) Aztec says the round is closed with no inputs. Nothing is then tallied or decrypted.
  */
 export function hasNoBallots(
-  poll: Pick<Poll, 'stage' | 'closesAt' | 'aztec' | 'rootSubmitted' | 'numInputs'>,
+  poll: Omit<PhaseFacts, 'opensAt'>,
   now = Date.now() / 1000,
 ): boolean {
   if (now < poll.closesAt) return false
@@ -18,7 +21,7 @@ export function hasNoBallots(
 }
 
 export function phaseOf(
-  poll: Pick<Poll, 'stage' | 'opensAt' | 'closesAt' | 'aztec' | 'rootSubmitted' | 'numInputs'>,
+  poll: PhaseFacts,
   now = Date.now() / 1000,
 ): Phase {
   switch (poll.stage) {

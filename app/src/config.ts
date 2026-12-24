@@ -78,14 +78,14 @@ type NetworkConfig = {
   faucet: Address | undefined
   /** The other site, for the link between them. */
   sibling: { label: string; url: string }
-  /** Voter-list polls (`CrispSignalMembers`): a testnet pilot, so undefined on mainnet, where no page of it exists. */
+  /** Voter-list polls (`CrispSignalMembers`): a testnet pilot, on when the build names its board. Undefined on mainnet, where no page of it exists. */
   members: MembersConfig | undefined
 }
 
 export type MembersConfig = {
+  /** Names the `CRISPAztecListProgram`, which names its Aztec contract. */
   board: Address
-  /** `CRISPProgram`: ballots are cast on Ethereum, not on Aztec. */
-  program: Address
+  /** The CRISP server that serves that program (`PROGRAM_KIND=aztec-list`): one server serves one program. */
   crispServerUrl: string
   rpcUrl: string
 }
@@ -131,12 +131,13 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     feeToken: undefined,
     faucet: '0x1B4340A65BB669267BF5DE37385B139987C3F09c',
     sibling: { label: 'Go to production', url: 'https://poll.theinterfold.com' },
-    members: {
-      board: '0xa283592355d2556919E1E136fE22bFC33820e007',
-      program: '0x1b3a9c730b3D46Db0f9A57938F84cE3B58E49De4',
-      crispServerUrl: DEFAULT_HOSTS.membersCrispServer,
-      rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.membersRpc,
-    },
+    members: env.VITE_MEMBERS_BOARD_ADDRESS
+      ? {
+          board: address('VITE_MEMBERS_BOARD_ADDRESS', env.VITE_MEMBERS_BOARD_ADDRESS),
+          crispServerUrl: trimSlashes(env.VITE_MEMBERS_CRISP_SERVER_URL || DEFAULT_HOSTS.membersCrispServer),
+          rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.membersRpc,
+        }
+      : undefined,
   }
 }
 

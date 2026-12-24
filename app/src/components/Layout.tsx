@@ -13,7 +13,7 @@ export function Layout() {
   // Creating a poll (or claiming a failed poll's refund) uses a wallet, and so does voting in a voter-list poll; other voters need none.
   const { pathname } = useLocation()
   const creating = pathname === '/create'
-  const usesWallet = creating || (MEMBERS !== undefined && pathname.startsWith('/members/'))
+  const usesWallet = creating || (MEMBERS !== undefined && pathname.startsWith('/list/'))
   // The nav collapses into a menu on narrow screens; on wide ones the `open` state is inert.
   const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => setMenuOpen(false), [pathname])

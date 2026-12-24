@@ -89,5 +89,6 @@ describe('testnetEnvProblems', () => {
     expect(testnetEnvProblems({})).toEqual([])
     expect(testnetEnvProblems({ VITE_FEE_FPC_ADDRESS: `0x${'ab'.repeat(32)}` })).toEqual([])
     expect(testnetEnvProblems({ VITE_FEE_FPC_ADDRESS: '0x1234' })).toHaveLength(1)
+    expect(testnetEnvProblems({ VITE_MEMBERS_BOARD_ADDRESS: '0x1234' })).toHaveLength(1)
   })
 })

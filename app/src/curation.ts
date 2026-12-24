@@ -30,7 +30,7 @@ export function curationProblems(env: Record<string, string | undefined>): strin
 /**
  * Where what someone pastes to open a poll leads: a bare `12` or `#12` is poll 12 here; a link ending in `/poll/12` is poll 12 here
  * when its host is `host` (this site), or that link when its host is `siblingHost` (the other network's site, whose board has its own
- * ids). `/members/12` is voter-list poll 12, which has a board, and so ids, of its own, on only one of the two sites: this one if `hasMembers`. A link to any other host is not a poll link: the box must not send voters to a site they pasted by mistake or were given.
+ * ids). `/list/12` is voter-list poll 12, which has a board, and so ids, of its own, on only one of the two sites: this one if `hasMembers`. A link to any other host is not a poll link: the box must not send voters to a site they pasted by mistake or were given.
  */
 export function parsePollRef(input: string, host: string, siblingHost: string, hasMembers: boolean): { id: bigint; members?: true } | { url: string } | undefined {
   const text = input.trim()
@@ -42,9 +42,9 @@ export function parsePollRef(input: string, host: string, siblingHost: string, h
   } catch {
     return undefined
   }
-  const path = /^\/(poll|members)\/(\d+)\/?$/.exec(url.pathname)
+  const path = /^\/(poll|list)\/(\d+)\/?$/.exec(url.pathname)
   if (!path || (url.protocol !== 'https:' && url.protocol !== 'http:')) return undefined
-  if (path[1] === 'members' && (url.host === host) !== hasMembers) return undefined
-  if (url.host === host) return path[1] === 'members' ? { id: BigInt(path[2]), members: true } : { id: BigInt(path[2]) }
+  if (path[1] === 'list' && (url.host === host) !== hasMembers) return undefined
+  if (url.host === host) return path[1] === 'list' ? { id: BigInt(path[2]), members: true } : { id: BigInt(path[2]) }
   return url.host === siblingHost && url.protocol === 'https:' ? { url: url.href } : undefined
 }

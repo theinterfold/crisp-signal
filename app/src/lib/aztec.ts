@@ -326,6 +326,14 @@ export async function createTransactionAccount(): Promise<TransactionAccount> {
   }
 }
 
+/** The page's session as sent by a fresh account: what one ballot or mask of a voter-list poll is sent from (`membersVote.ts`). */
+export async function transactionSession(): Promise<AztecSession> {
+  const [session, { sessionFee }] = await Promise.all([getSession(), import('./fee')])
+  const { address } = await freshAccount(session.wallet)
+  const sender: AztecSession = { ...session, address, fee: sessionFee(feeSetups.get(session)!), nextFee: async () => sender.fee }
+  return sender
+}
+
 let clientPromise: Promise<DeployedCrispAztec> | undefined
 
 /** The `crisp_aztec` contract as a voter's session calls it. */

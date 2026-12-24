@@ -4,13 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { MembersVotePanel } from '../components/MembersVotePanel'
 import { ExplorerLink } from '../components/ExplorerLink'
-import { Notice, PhaseBadge, Results, StepRow } from '../components/PollBits'
+import { Notice, PhaseBadge, Results } from '../components/PollBits'
+import { ResultStatus } from '../components/ResultStatus'
 import { ShareLink } from '../components/ShareLink'
 import { E3Stage } from '../lib/abi'
 import { useNow } from '../lib/clock'
 import { errorMessage, formatDate, shortAddress, shortHex, timing } from '../lib/format'
 import { fetchMetadata } from '../lib/ipfs'
-import { membersConfig, phaseFacts, useMembersPoll, useVoterList, type MembersPoll } from '../lib/members'
+import { membersConfig, useMembersPoll, useVoterList, type MembersPoll } from '../lib/members'
 import { labelsProblemOf } from '../lib/metadata'
 import { phaseOf, type Phase } from '../lib/phase'
 import { isUnknownPoll } from '../lib/polls'
@@ -18,7 +19,7 @@ import { groupVoters, useSessionNodes } from '../lib/sessionNodes'
 
 const RefundClaim = lazy(() => import('../components/CreatorRefund').then((m) => ({ default: m.RefundClaim })))
 
-/** A poll of the voter-list board (testnet pilot): one ballot per listed address, signed by its wallet. */
+/** A poll of the voter-list board (testnet pilot): one ballot per listed address, signed by its wallet and cast on Aztec. */
 export function MembersPollPage() {
   const raw = useParams().id
   const id = raw && /^\d+$/.test(raw) ? BigInt(raw) : undefined
@@ -52,7 +53,7 @@ export function MembersPollPage() {
     )
 
   const p = poll.data
-  const phase = phaseOf(phaseFacts(p, now), now)
+  const phase = phaseOf(p, now)
   const options = metadata.data?.options ?? Array.from({ length: p.numOptions }, (_, i) => `Option ${i + 1}`)
   return (
     <>
@@ -74,7 +75,7 @@ export function MembersPollPage() {
               {timing(phase, p.opensAt, p.closesAt, now)} · Created by <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
             </p>
             {created && <Notice tone="success">Your poll is created. It is unlisted: share this link with your voters.</Notice>}
-            <ShareLink path={`/members/${p.id}`} />
+            <ShareLink path={`/list/${p.id}`} />
             {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
             {metadata.data?.description && <p className="prose">{metadata.data.description}</p>}
             <hr className="divider" />
@@ -85,7 +86,7 @@ export function MembersPollPage() {
             <div className="card-title">
               <h2>Results</h2>
             </div>
-            {p.tally ? <Results options={options} tally={p.tally} /> : <Pending poll={p} phase={phase} />}
+            {p.tally ? <Results options={options} tally={p.tally} /> : <Pending poll={p} phase={phase} now={now} />}
           </section>
 
           <Details poll={p} />
@@ -173,16 +174,8 @@ function Voters({ poll }: { poll: MembersPoll }) {
   )
 }
 
-/** The program keeps three hours after the close to publish the last ballots; the compute and the decryption follow. */
-function Pending({ poll, phase }: { poll: MembersPoll; phase: Phase }) {
-  if (phase === 'tallying' || phase === 'decrypting')
-    return (
-      <div className="steps">
-        <StepRow index={1} label="Voting closed" state="done" detail={formatDate(poll.closesAt)} />
-        <StepRow index={2} label="Publishing and adding up the encrypted ballots" state={phase === 'tallying' ? 'active' : 'done'} detail="Usually 3 to 5 hours after the close" />
-        <StepRow index={3} label="Decrypting the total" state={phase === 'decrypting' ? 'active' : 'todo'} />
-      </div>
-    )
+function Pending({ poll, phase, now }: { poll: MembersPoll; phase: Phase; now: number }) {
+  if (phase === 'tallying' || phase === 'decrypting') return <ResultStatus poll={poll} now={now} />
   const text: Partial<Record<Phase, string>> = {
     'no-ballots': 'No ballots were cast.',
     failed: 'This round failed before producing a result.',
@@ -205,10 +198,10 @@ function Details({ poll }: { poll: MembersPoll }) {
           <dt>Voting closes</dt>
           <dd>{formatDate(poll.closesAt)}</dd>
           <dt>Ballots and masks</dt>
-          <dd>{poll.numInputs}</dd>
+          <dd>{poll.rootSubmitted ? poll.numInputs : (poll.aztec?.inputs ?? 'The Aztec node cannot be read')}</dd>
           <dt>Voter list</dt>
           <dd title={poll.censusCid}>
-            <span className="mono">{shortHex(poll.censusCid)}</span>, {poll.postedRoot === 0n ? 'not posted for this round yet' : 'posted for this round'}
+            <span className="mono">{shortHex(poll.censusCid)}</span>
           </dd>
           <dt>Interfold E3</dt>
           <dd className="mono" title={poll.e3Id.toString()}>
@@ -221,6 +214,10 @@ function Details({ poll }: { poll: MembersPoll }) {
           <dt>CRISP program</dt>
           <dd>
             <ExplorerLink chain="l1" kind="address" id={poll.program} label={shortAddress(poll.program)} />
+          </dd>
+          <dt>Aztec contract</dt>
+          <dd>
+            <ExplorerLink chain="aztec" kind="contract" id={poll.aztecContract} />
           </dd>
           <dt>Metadata</dt>
           <dd className="mono" title={poll.metadataCid}>

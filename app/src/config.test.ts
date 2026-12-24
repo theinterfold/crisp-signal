@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isAddress } from 'viem'
 
 /** `config.ts` reads `import.meta.env` when it loads: load it fresh under a controlled environment. */
 async function loadConfig(env: Record<string, string>) {
@@ -72,11 +71,9 @@ describe('config', () => {
     expect((await import('./config')).FEE_FPC_ADDRESS).toBe(`0x${'cd'.repeat(32)}`)
   })
 
-  // viem refuses an address whose checksum is wrong, so one mistyped digit's case takes every voter-list page down.
-  it('the voter-list board and program are addresses viem accepts', async () => {
-    const { MEMBERS } = await loadConfig({})
-    expect(isAddress(MEMBERS!.board)).toBe(true)
-    expect(isAddress(MEMBERS!.program)).toBe(true)
+  it('testnet has voter-list polls only when the build names their board', async () => {
+    expect((await loadConfig({})).MEMBERS).toBeUndefined()
+    expect((await loadConfig({ VITE_MEMBERS_BOARD_ADDRESS: PROGRAM })).MEMBERS).toMatchObject({ board: PROGRAM })
   })
 
   it('mainnet pins the program and the Aztec contract and reads Ethereum from its own endpoint, not through the CRISP server', async () => {

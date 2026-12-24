@@ -139,7 +139,7 @@ function contentSecurityPolicyTag(): Plugin {
       const aztecNode = mainnet ? env.VITE_MAINNET_AZTEC_NODE_URL || DEFAULT_HOSTS.mainnetAztecNode : env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode
       const l1Rpc = mainnet ? env.VITE_MAINNET_L1_RPC_URL : env.VITE_L1_RPC_URL
       const ipfsGateway = env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway
-      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway, members: mainnet ? undefined : [DEFAULT_HOSTS.membersCrispServer, DEFAULT_HOSTS.membersRpc] })
+      policy = contentSecurityPolicy({ crispServer, aztecNode, l1Rpc: l1Rpc || undefined, ipfsGateway, members: mainnet || !env.VITE_MEMBERS_BOARD_ADDRESS ? undefined : [env.VITE_MEMBERS_CRISP_SERVER_URL || DEFAULT_HOSTS.membersCrispServer, DEFAULT_HOSTS.membersRpc] })
       // The header of `vercel.json` also applies and cannot depend on the build: refuse a build whose hosts it would block.
       const vercel = JSON.parse(readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
       const header = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy')?.value ?? ''

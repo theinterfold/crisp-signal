@@ -730,30 +730,6 @@ export const crispSignalMembersAbi = [
   },
   {
     "type": "function",
-    "name": "getCensusCommitment",
-    "inputs": [
-      {
-        "name": "e3Id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "root",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "cid",
-        "type": "string",
-        "internalType": "string"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "getPoll",
     "inputs": [
       {
@@ -965,17 +941,6 @@ export const crispSignalMembersAbi = [
     "type": "error",
     "name": "TestnetOnly",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "UnknownE3",
-    "inputs": [
-      {
-        "name": "e3Id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
   },
   {
     "type": "error",

@@ -12,9 +12,10 @@ import { ciphertexts } from '../lib/ciphertexts'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import { loadPolls, type Poll } from '../lib/polls'
-import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type HeadStatus, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
+import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
 import { ExplorerLink } from './ExplorerLink'
 import { PassportStep } from './PassportStep'
+import { Confirmation, TxHash } from './InputReceipt'
 import { Notice, StepRow } from './PollBits'
 
 /** What each proof the browser makes is for (`ProofStage` of `@crisp-e3/sdk`; the contract verifies the first two, no fold). */
@@ -70,30 +71,6 @@ function Progress({ kind, progress }: { kind: InputKind; progress: VoteProgress 
 }
 
 /** An Aztec transaction of this voter's, linked to the explorer. */
-function TxHash({ hash }: { hash: string }) {
-  return (
-    <>
-      {' '}
-      Aztec tx <ExplorerLink chain="aztec" kind="tx" id={hash} />
-    </>
-  )
-}
-
-/** What Aztec showed of the input once it was sent. Either way it counts only once the epoch is proven and the tally is. */
-function Confirmation({ head }: { head: HeadStatus | undefined }) {
-  const shown =
-    head === 'head'
-      ? "Aztec shows it as the slot's latest input"
-      : head === 'superseded'
-        ? 'A later input (for example a mask) follows it, and it still counts'
-        : head === 'dropped'
-          ? "Aztec shows it, but it does not extend the slot's latest usable input, so the tally will ignore it: cast again"
-          : head === 'unseen'
-            ? 'Aztec does not show it yet'
-            : undefined
-  return <span className="muted small">{shown ? `${shown}; c` : 'C'}onfirmed once proven.</span>
-}
-
 /** The Aztec transaction that added this browser's slot to the census, read from the contract's public logs. */
 function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
   const aztecTx = poll.aztec?.txs.members[index]

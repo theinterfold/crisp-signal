@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
+import type { Census } from '@crisp-e3/aztec'
 import { createPublicClient, http, type Address, type Hex } from 'viem'
 import { CHAIN, INTERFOLD_ADDRESS, MEMBERS, type MembersConfig } from '../config'
-import { crispProgramAbi, crispSignalMembersAbi, E3Stage, interfoldAbi } from './abi'
-import { loadCrispSdk } from './aztec'
+import { crispAztecProgramAbi, crispSignalMembersAbi, E3Stage, interfoldAbi } from './abi'
+import { getNode, loadSdk } from './aztec'
 import { fetchVoterList } from './ipfs'
 import { isUnknownPoll } from './polls'
 
 /*
- * Voter-list polls, a testnet pilot: a poll of `CrispSignalMembers` takes one ballot from each address of a fixed list. The board
- * holds the root of the voter tree and the IPFS CID of the addresses. Ballots go to `CRISPProgram` on Ethereum, signed by the voter's own wallet. The choice is encrypted as in
+ * Voter-list polls, a testnet pilot: a poll of `CrispSignalMembers` takes one ballot from each address of a fixed list. The root of the
+ * voter tree goes with the request from Ethereum to the Aztec contract, which checks every ballot against it; the board holds the IPFS
+ * CID of the addresses. Voters do not register: they cast on Aztec with a signature of their own wallet. The choice is encrypted as in
  * every other poll, but which address a ballot belongs to is public.
  */
 
@@ -20,21 +22,72 @@ export function membersConfig(): MembersConfig {
 /** Voter-list polls are read through their own endpoint: the CRISP server's answers only for its own contracts. */
 export const membersClient = createPublicClient({ chain: CHAIN, transport: http(MEMBERS?.rpcUrl), batch: { multicall: true } })
 
-/** The poll's voters, checked against the root on the board, and their leaves in the voter tree. */
-export type VoterList = { members: Address[]; leaves: bigint[] }
+export type MembersDeployment = {
+  /** `CRISPAztecListProgram` on Ethereum. */
+  program: Address
+  /** `CrispAztecList`, 32 bytes hex. */
+  aztecContract: Hex
+}
 
-/** The voter tree the CRISP server builds as well: one leaf per address with one vote, in ascending order of address. */
-export async function censusOf(members: Address[]): Promise<VoterList & { root: bigint }> {
-  const sdk = await loadCrispSdk()
-  const leaves = members.map((member) => sdk.hashLeaf(member, 1n))
-  return { members, leaves, root: sdk.generateMerkleTree(leaves).root }
+let deployment: Promise<MembersDeployment> | undefined
+/** The program the board requests rounds from, and the Aztec contract that program is wired to. */
+export function loadMembersDeployment(): Promise<MembersDeployment> {
+  deployment ??= (async () => {
+    const program = await membersClient.readContract({ address: membersConfig().board, abi: crispSignalMembersAbi, functionName: 'CRISP_PROGRAM' })
+    const aztecContract = await membersClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'l2Program' })
+    if (BigInt(aztecContract) === 0n) throw new Error('The voter-list program on Ethereum is not wired to an Aztec contract yet.')
+    return { program, aztecContract }
+  })()
+  deployment.catch(() => (deployment = undefined))
+  return deployment
+}
+
+/** The poll's voters, checked against the root on the board, and their leaves in the voter tree. */
+export type VoterList = Census & { members: Address[] }
+
+/** The voter tree ballots are proven against: one leaf per address with one vote, in the order of the published list. */
+export async function censusOf(members: Address[]): Promise<VoterList> {
+  const { censusFromList } = await loadSdk()
+  return { members, ...censusFromList(members) }
 }
 
 /** Reads a voter list from IPFS and refuses it unless it is the one the board's root commits to. */
 export async function loadVoterList(cid: string, committedRoot: bigint): Promise<VoterList> {
-  const { root, ...list } = await censusOf(await fetchVoterList(cid))
-  if (root !== committedRoot) throw new Error('The voter list on IPFS is not the one this poll commits to on Ethereum.')
+  const list = await censusOf(await fetchVoterList(cid))
+  if (list.root !== committedRoot) throw new Error('The voter list on IPFS is not the one this poll commits to on Ethereum.')
   return list
+}
+
+/** A round as the public logs of the Aztec contract show it. */
+export type ListRound = {
+  /** The root ballots are checked against. */
+  censusRoot: bigint
+  /** The committee key has reached Aztec: ballots can be cast. */
+  keyPublished: boolean
+  closed: boolean
+  /** Votes, re-votes and masks committed. */
+  inputs: number
+  txs: { opened: string; keyPublished?: string; closed?: string }
+}
+
+/** Undefined until the round has reached Aztec. */
+async function loadListRound(e3Id: bigint): Promise<ListRound | undefined> {
+  const [{ readLogs }, { AztecAddress }, node, { aztecContract }] = await Promise.all([loadSdk(), import('@aztec-labs/aztec.js/addresses'), getNode(), loadMembersDeployment()])
+  const contract = AztecAddress.fromStringUnsafe(aztecContract)
+  const [[opened], [key], [closed], inputs] = await Promise.all([
+    readLogs(node, contract, 'CensusRoot', INTERFOLD_ADDRESS, { e3Id }),
+    readLogs(node, contract, 'KeyPublished', INTERFOLD_ADDRESS, { e3Id }),
+    readLogs(node, contract, 'RoundClosed', INTERFOLD_ADDRESS, { e3Id }),
+    readLogs(node, contract, 'InputCommitted', INTERFOLD_ADDRESS, { e3Id }),
+  ])
+  if (!opened) return undefined
+  return {
+    censusRoot: opened.root,
+    keyPublished: key !== undefined,
+    closed: closed !== undefined,
+    inputs: inputs.length,
+    txs: { opened: opened.origin.txHash, keyPublished: key?.origin.txHash, closed: closed?.origin.txHash },
+  }
 }
 
 export type MembersPoll = {
@@ -44,38 +97,45 @@ export type MembersPoll = {
   createdAt: number
   metadataCid: string
   program: Address
+  aztecContract: Hex
   paramSet: number
   stage: E3Stage
-  /** The committee's key commitment; zero until it has published its key. */
-  committeeCommitment: Hex
   /** Unix seconds. */
   opensAt: number
-  /** Unix seconds: the last moment a ballot can be committed. The E3's window ends later, once ciphertexts are published. */
   closesAt: number
   numOptions: number
   /** The voter list: its IPFS CID, and the root of its voter tree. */
   censusCid: string
-  committedRoot: bigint
-  /** The root the CRISP server posted for the round, which ballots are proven against; 0 until it has. */
-  postedRoot: bigint
-  /** Votes, re-votes and masks committed so far. */
+  censusRoot: bigint
+  /** The round's input root arrived on Ethereum, and how many inputs it holds. */
+  rootSubmitted: boolean
   numInputs: number
   tally?: bigint[]
+  /** Undefined when the Aztec node cannot be read. */
+  aztec?: Omit<ListRound, 'txs' | 'censusRoot'> & { censusRoot?: bigint; txs: Partial<ListRound['txs']> }
 }
 
+const NOT_ON_AZTEC_YET = { keyPublished: false, closed: false, inputs: 0, txs: {} }
+
 export async function loadMembersPoll(id: bigint): Promise<MembersPoll> {
-  const { board, program } = membersConfig()
-  const poll = await membersClient.readContract({ address: board, abi: crispSignalMembersAbi, functionName: 'getPoll', args: [id] })
+  const [poll, { program, aztecContract }] = await Promise.all([
+    membersClient.readContract({ address: membersConfig().board, abi: crispSignalMembersAbi, functionName: 'getPoll', args: [id] }),
+    loadMembersDeployment(),
+  ])
   const args = [poll.e3Id] as const
-  const [stage, e3, round, deadline] = await Promise.all([
+  const [stage, e3, round, aztec] = await Promise.all([
     membersClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3Stage', args }),
     membersClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3', args }),
-    membersClient.readContract({ address: program, abi: crispProgramAbi, functionName: 'getRoundData', args }),
-    membersClient.readContract({ address: program, abi: crispProgramAbi, functionName: 'inputCommitmentDeadline', args }),
+    membersClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'getRound', args }),
+    loadListRound(poll.e3Id).then(
+      (found) => found ?? NOT_ON_AZTEC_YET,
+      (error) => {
+        console.warn('Could not read the round from Aztec', error)
+        return undefined
+      },
+    ),
   ])
-  if (e3.e3Program !== program) throw new Error(`This poll runs on ${e3.e3Program}, not on the program this site votes through.`)
-  const [postedRoot, , numOptions, , , numberOfVotes] = round
-  const tally = stage === E3Stage.Complete ? await membersClient.readContract({ address: program, abi: crispProgramAbi, functionName: 'decodeTally', args }) : undefined
+  const tally = stage === E3Stage.Complete ? await membersClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'decodeTally', args }) : undefined
   return {
     id,
     e3Id: poll.e3Id,
@@ -83,22 +143,20 @@ export async function loadMembersPoll(id: bigint): Promise<MembersPoll> {
     createdAt: Number(poll.createdAt),
     metadataCid: poll.metadataCid,
     program,
+    aztecContract,
     paramSet: e3.paramSet,
     stage,
-    committeeCommitment: e3.committeePublicKey,
     opensAt: Number(e3.inputWindow[0]),
-    closesAt: Number(deadline),
-    numOptions: Number(numOptions),
+    closesAt: Number(e3.inputWindow[1]),
+    numOptions: Number(round.numOptions),
     censusCid: poll.censusCid,
-    committedRoot: poll.censusRoot,
-    postedRoot,
-    numInputs: Number(numberOfVotes),
+    censusRoot: poll.censusRoot,
+    rootSubmitted: round.rootSubmitted,
+    numInputs: Number(round.numInputs),
     tally: tally ? [...tally] : undefined,
+    aztec,
   }
 }
-
-/** What `phaseOf` reads: on Ethereum the inputs are final once voting has closed, as an Aztec round's are once its root arrives. */
-export const phaseFacts = (poll: Pick<MembersPoll, 'stage' | 'opensAt' | 'closesAt' | 'numInputs'>, now: number) => ({ ...poll, rootSubmitted: now >= poll.closesAt })
 
 export const useMembersPoll = (id: bigint | undefined) =>
   useQuery({
@@ -110,10 +168,10 @@ export const useMembersPoll = (id: bigint | undefined) =>
   })
 
 /** Never changes for a poll, so it is read once. */
-export const useVoterList = (poll: Pick<MembersPoll, 'censusCid' | 'committedRoot'> | undefined) =>
+export const useVoterList = (poll: Pick<MembersPoll, 'censusCid' | 'censusRoot'> | undefined) =>
   useQuery({
-    queryKey: ['voter-list', poll?.censusCid, poll?.committedRoot.toString()],
-    queryFn: () => loadVoterList(poll!.censusCid, poll!.committedRoot),
+    queryKey: ['voter-list', poll?.censusCid, poll?.censusRoot.toString()],
+    queryFn: () => loadVoterList(poll!.censusCid, poll!.censusRoot),
     enabled: poll !== undefined,
     staleTime: Infinity,
   })
