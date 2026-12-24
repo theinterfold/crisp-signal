@@ -2,8 +2,10 @@
 pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
+import {CrispPilotBoard} from "../src/CrispPilotBoard.sol";
 import {CrispSignalMembers} from "../src/CrispSignalMembers.sol";
 import {IInterfold} from "../src/interfaces/IInterfold.sol";
+import {Interfold, Usd} from "./CrispSignalAztecRecovery.t.sol";
 import {MockFeeToken, MockInterfold} from "./mocks/MockInterfold.sol";
 
 contract CrispSignalMembersTest is Test {
@@ -33,53 +35,22 @@ contract CrispSignalMembersTest is Test {
         r.maxFee = type(uint256).max;
     }
 
-    function test_createPoll_declaresARequesterCensusWithOneVoteEach() public {
+    function test_createPoll_requestsTheRoundWithTheRootOfTheList() public {
         vm.prank(creator);
         (uint256 pollId, uint256 e3Id) = board.createPoll(_request(7));
 
-        assertEq(board.getPoll(pollId).e3Id, e3Id);
-        assertEq(board.getPoll(pollId).creator, creator);
+        CrispSignalMembers.Poll memory poll = board.getPoll(pollId);
+        assertEq(poll.e3Id, e3Id);
+        assertEq(poll.creator, creator);
+        assertEq(poll.censusRoot, 7);
+        assertEq(poll.censusCid, CENSUS_CID);
         assertEq(token.balanceOf(creator), 900e6);
         assertEq(token.balanceOf(address(board)), 0);
         assertEq(token.allowance(address(board), address(interfold)), 0);
-        // `CRISPProgram._initRound` decodes this tuple.
-        (
-            address census,
-            uint256 floor,
-            uint256 options,
-            uint256 creditMode,
-            uint256 credits,
-            uint256 mode,
-            uint256 divisor
-        ) = abi.decode(
-            interfold.last().customParams, (address, uint256, uint256, uint256, uint256, uint256, uint256)
-        );
-        assertEq(census, address(0));
-        assertEq(floor, 0);
+        // `CRISPAztecListProgram._initRound` decodes this pair.
+        (uint256 options, uint256 root) = abi.decode(interfold.last().customParams, (uint256, uint256));
         assertEq(options, 3);
-        assertEq(creditMode, 0);
-        assertEq(credits, 1);
-        assertEq(mode, 1);
-        assertEq(divisor, 0);
-    }
-
-    /// The server reads this some time after the request, so nothing done later may change its answer.
-    function test_getCensusCommitment_staysThatOfThePoll() public {
-        vm.startPrank(creator);
-        (, uint256 e3Id) = board.createPoll(_request(7));
-        CrispSignalMembers.PollRequest memory r = _request(8);
-        r.censusCid = "other";
-        (, uint256 other) = board.createPoll(r);
-        vm.stopPrank();
-
-        (uint256 root, string memory cid) = board.getCensusCommitment(e3Id);
         assertEq(root, 7);
-        assertEq(cid, CENSUS_CID);
-        (root, cid) = board.getCensusCommitment(other);
-        assertEq(root, 8);
-        assertEq(cid, "other");
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.UnknownE3.selector, other + 1));
-        board.getCensusCommitment(other + 1);
     }
 
     function test_createPoll_refusesAMissingCensusAndAFeeAboveTheCap() public {
@@ -92,7 +63,7 @@ contract CrispSignalMembersTest is Test {
         board.createPoll(r);
         r = _request(7);
         r.maxFee = 99e6;
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.FeeAboveMax.selector, 100e6, 99e6));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.FeeAboveMax.selector, 100e6, 99e6));
         board.createPoll(r);
     }
 
@@ -100,7 +71,7 @@ contract CrispSignalMembersTest is Test {
         vm.prank(creator);
         (uint256 pollId,) = board.createPoll(_request(7));
         interfold.setRefund(40e6);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NotCreator.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NotCreator.selector, address(this)));
         board.claimRefund(pollId);
         vm.prank(creator);
         assertEq(board.claimRefund(pollId), 40e6);
@@ -108,12 +79,42 @@ contract CrispSignalMembersTest is Test {
         assertEq(token.balanceOf(address(board)), 0);
     }
 
+    /// Interfold pays the requester directly when a round completes with no active committee node.
+    function test_recoverDirectPayment_returnsItToTheCreatorOnce() public {
+        Interfold paying = new Interfold();
+        Usd usd = paying.TOKEN();
+        CrispSignalMembers payingBoard = new CrispSignalMembers(IInterfold(address(paying)), address(paying));
+        usd.mint(creator, 100e18);
+        vm.startPrank(creator);
+        usd.approve(address(payingBoard), type(uint256).max);
+        (uint256 pollId, uint256 e3Id) = payingBoard.createPoll(_request(7));
+
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.PollNotComplete.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        paying.completeNormally(e3Id);
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.CommitteeNotEmpty.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        vm.stopPrank();
+
+        paying.completeWithNoActiveNode(e3Id);
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NotCreator.selector, address(this)));
+        payingBoard.recoverDirectPayment(pollId);
+
+        vm.startPrank(creator);
+        assertEq(payingBoard.recoverDirectPayment(pollId), 95e18);
+        assertEq(usd.balanceOf(creator), 95e18);
+        assertEq(usd.balanceOf(address(payingBoard)), 0);
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NothingToRecover.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        vm.stopPrank();
+    }
+
     function test_constructor_refusesMainnetAndAForeignProgram() public {
         MockInterfold other = new MockInterfold();
-        vm.expectRevert(CrispSignalMembers.InvalidConfiguration.selector);
+        vm.expectRevert(CrispPilotBoard.InvalidConfiguration.selector);
         new CrispSignalMembers(IInterfold(address(interfold)), address(other));
         vm.chainId(1);
-        vm.expectRevert(CrispSignalMembers.TestnetOnly.selector);
+        vm.expectRevert(CrispPilotBoard.TestnetOnly.selector);
         new CrispSignalMembers(IInterfold(address(interfold)), address(interfold));
     }
 }

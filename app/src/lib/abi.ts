@@ -1,6 +1,6 @@
 import { parseAbi } from 'viem'
 
-export { crispSignalAztecAbi, crispSignalMembersAbi } from './contracts.generated'
+export { crispSignalAztecAbi, crispSignalGatedAbi, crispSignalMembersAbi } from './contracts.generated'
 
 export const interfoldAbi = parseAbi([
   'function processE3Failure(uint256 e3Id)',
@@ -22,7 +22,7 @@ export const ciphernodeRegistryAbi = parseAbi([
   'function sortitionSubmissionWindow() view returns (uint256)',
 ])
 
-/** The part of `CRISPAztecProgram` (and its `CRISPRemoteProgram` base) the app reads. */
+/** The part of `CRISPAztecProgram` (and its `CRISPRemoteProgram` base) the app reads. `CRISPAztecListProgram` has the same, but for the scopes, and `CRISPAztecGatedProgram` has all of it. */
 export const crispAztecProgramAbi = parseAbi([
   'function interfold() view returns (address)',
   'function l2Program() view returns (bytes32)',
@@ -34,17 +34,6 @@ export const crispAztecProgramAbi = parseAbi([
   'struct Round { bytes32 paramsHash; uint256 numOptions; uint256 inputLimit; bool keyRelayed; bool rootSubmitted; uint256 inputRoot; uint256 numInputs; }',
   'function getRound(uint256 e3Id) view returns (Round)',
   'event InputRootSubmitted(uint256 indexed e3Id, uint256 inputRoot, uint256 numInputs)',
-])
-
-/** The part of the L1 `CRISPProgram` voter-list polls read, and the input a voter's wallet sends when the CRISP server's relay does not. */
-export const crispProgramAbi = parseAbi([
-  'function getRoundData(uint256 e3Id) view returns (uint256 merkleRoot, bytes32 paramsHash, uint256 numOptions, uint8 creditMode, uint256 inputRoot, uint40 numberOfVotes)',
-  'function inputCommitmentDeadline(uint256 e3Id) view returns (uint256)',
-  'function decodeTally(uint256 e3Id) view returns (uint256[] votes)',
-  'function earliestVotingStart() view returns (uint256)',
-  'function availabilityFinalizationWindow() view returns (uint256)',
-  'function MIN_VOTING_DURATION() view returns (uint256)',
-  'function publishInput(uint256 e3Id, bytes data)',
 ])
 
 export const erc20Abi = parseAbi([

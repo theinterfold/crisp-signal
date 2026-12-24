@@ -94,16 +94,18 @@ describe('publishing a voter list', () => {
     const cid = await rawCid(bytes(members))
     serve(cid, new Response(bytes(members)))
     const { uploadVoterList } = await import('./ipfs')
-    await expect(uploadVoterList(members)).resolves.toBe(cid)
+    await expect(uploadVoterList({ addresses: members })).resolves.toBe(cid)
   })
 
   it('refuses a list nobody can read, or another one, before the creator pays', async () => {
     serve(await rawCid(bytes(members)), new Response('', { status: 504 }))
     const { uploadVoterList } = await import('./ipfs')
-    await expect(uploadVoterList(members)).rejects.toThrow(/could not be read back/)
+    await expect(uploadVoterList({ addresses: members })).rejects.toThrow(/could not be read back/)
     const other = members.slice(0, 1)
     serve(await rawCid(bytes(other)), new Response(bytes(other)))
-    await expect(uploadVoterList(members)).rejects.toThrow(/names a different list/)
+    await expect(uploadVoterList({ addresses: members })).rejects.toThrow(/names a different list/)
+    serve(await rawCid(bytes(members)), new Response(bytes(members)))
+    await expect(uploadVoterList({ addresses: members, votes: [2, 1] })).rejects.toThrow(/names a different list/)
   })
 })
 

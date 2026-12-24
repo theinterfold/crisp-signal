@@ -6,14 +6,14 @@ import { BOARD_ADDRESS, CHAIN, INTERFOLD_ADDRESS } from '../config'
 import { crispSignalAztecAbi, interfoldAbi } from '../lib/abi'
 import { publicClient } from '../lib/chain'
 import { errorMessage } from '../lib/format'
-import { membersClient } from '../lib/members'
+import { pilotClient } from '../lib/pilot'
 import type { Poll } from '../lib/polls'
 import WalletProvider from '../lib/wallet'
 import { ConnectButton } from './ConnectButton'
 import { ExplorerLink } from './ExplorerLink'
 import { Notice } from './PollBits'
 
-/** `board`: the voter-list board has the same `claimRefund`. `settle`: the failed round to settle first, if nobody has. */
+/** `board`: the pilot boards have the same `claimRefund`. `settle`: the failed round to settle first, if nobody has. */
 type RefundProps = { poll: Pick<Poll, 'id' | 'creator'>; board: Address; settle?: bigint }
 
 /**
@@ -54,7 +54,7 @@ function Refund({ poll, board, settle }: RefundProps) {
       if (settle !== undefined) {
         // Interfold works out the refund only once someone asks it to, and refuses when that is already done.
         const step = { address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'processE3Failure', args: [settle] } as const
-        const needed = await membersClient.simulateContract({ ...step, account: address }).then(
+        const needed = await pilotClient.simulateContract({ ...step, account: address }).then(
           () => true,
           (e) => {
             const reverted = e instanceof BaseError ? e.walk((cause) => cause instanceof ContractFunctionRevertedError) : undefined
@@ -63,7 +63,7 @@ function Refund({ poll, board, settle }: RefundProps) {
             return false
           },
         )
-        if (needed) await membersClient.waitForTransactionReceipt({ hash: await writeContractAsync({ ...step, chainId: CHAIN.id }) })
+        if (needed) await pilotClient.waitForTransactionReceipt({ hash: await writeContractAsync({ ...step, chainId: CHAIN.id }) })
       }
       const hash = await writeContractAsync({
         address: board,

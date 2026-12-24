@@ -1,19 +1,19 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { List, X } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, CHAIN, IS_MAINNET, MEMBERS, SIBLING_SITE } from '../config'
+import { BOARD_ADDRESS, CHAIN, GATES, IS_MAINNET, MEMBERS, SIBLING_SITE } from '../config'
 import { ExplorerLink } from './ExplorerLink'
 import { InterfoldSymbol, InterfoldWordmark } from './InterfoldMark'
 
-// The wallet stack is for creators and for voters of voter-list polls, so it loads with those pages.
+// The wallet stack is for creators and for voters on a voter list, so it loads with those pages.
 const WalletProvider = lazy(() => import('../lib/wallet'))
 const ConnectButton = lazy(() => import('./ConnectButton').then((m) => ({ default: m.ConnectButton })))
 
 export function Layout() {
-  // Creating a poll (or claiming a failed poll's refund) uses a wallet, and so does voting in a voter-list poll; other voters need none.
+  // Creating a poll (or claiming a failed poll's refund) uses a wallet, and so does a voter list; other voters need none.
   const { pathname } = useLocation()
   const creating = pathname === '/create'
-  const usesWallet = creating || (MEMBERS !== undefined && pathname.startsWith('/members/'))
+  const usesWallet = creating || (MEMBERS !== undefined && pathname.startsWith('/list/')) || (GATES !== undefined && pathname.startsWith('/gated/'))
   // The nav collapses into a menu on narrow screens; on wide ones the `open` state is inert.
   const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => setMenuOpen(false), [pathname])

@@ -72,10 +72,19 @@ export function mainnetEnvProblems(env: Record<string, string | undefined>): str
   return problems
 }
 
-/** What is malformed in the optional testnet variables (a typo in `VITE_FEE_FPC_ADDRESS` must fail the build, not the page). */
+/** What is malformed in the optional testnet variables (a typo must fail the build, not the page). */
 export function testnetEnvProblems(env: Record<string, string | undefined>): string[] {
-  const fpc = env.VITE_FEE_FPC_ADDRESS
-  return fpc && !isAztecAddress(fpc) ? [`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address (0x and 64 hex digits, not zero): "${fpc}".`] : []
+  const { VITE_FEE_FPC_ADDRESS: fpc, VITE_MEMBERS_BOARD_ADDRESS: members, VITE_GATES_BOARD_ADDRESS: gates } = env
+  return [
+    ...(fpc && !isAztecAddress(fpc) ? [`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address (0x and 64 hex digits, not zero): "${fpc}".`] : []),
+    ...(members && !valid('address', members) ? [`VITE_MEMBERS_BOARD_ADDRESS is not a valid address: "${members}".`] : []),
+    ...(gates && !valid('address', gates) ? [`VITE_GATES_BOARD_ADDRESS is not a valid address: "${gates}".`] : []),
+    ...(gates
+      ? (['VITE_ID_GATE_ADDRESS', 'VITE_LIST_GATE_ADDRESS'] as const)
+          .filter((name) => !isAztecAddress(env[name] ?? ''))
+          .map((name) => `${name} is not a 32-byte Aztec address, which polls with gates (VITE_GATES_BOARD_ADDRESS) need: "${env[name] ?? ''}".`)
+      : []),
+  ]
 }
 
 /** The error a mainnet build with problems fails with. */

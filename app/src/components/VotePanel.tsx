@@ -9,12 +9,14 @@ import { exportSecrets, restoreBackup } from '../lib/backup'
 import { describeRestore, pollName, pollNumbers, type RestoreNotice } from '../lib/restoreSummary'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { ciphertexts } from '../lib/ciphertexts'
+import { download } from '../lib/download'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import { loadPolls, type Poll } from '../lib/polls'
-import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type HeadStatus, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
+import { inputReceipt, randomRegistrant, submitBallot, type BallotKind, type InputKind, type VoteProgress, type VoteStep } from '../lib/vote'
 import { ExplorerLink } from './ExplorerLink'
 import { PassportStep } from './PassportStep'
+import { Confirmation, TxHash } from './InputReceipt'
 import { Notice, StepRow } from './PollBits'
 
 /** What each proof the browser makes is for (`ProofStage` of `@crisp-e3/sdk`; the contract verifies the first two, no fold). */
@@ -27,7 +29,7 @@ const PROOF_STAGE_LABEL: Record<ProofStage, string> = {
 const STEPS: Record<InputKind, { step: VoteStep; label: string }[]> = {
   vote: [
     { step: 'connecting', label: 'Connect to Aztec' },
-    { step: 'encrypting', label: 'Encrypt to the committee key and sign' },
+    { step: 'encrypting', label: 'Encrypt the ballot and sign it' },
     { step: 'proving', label: 'Prove the ballot in your browser' },
     { step: 'pass', label: 'Prove you are a registered voter, anonymously' },
     { step: 'staging', label: 'Have the CRISP server store it' },
@@ -70,30 +72,6 @@ function Progress({ kind, progress }: { kind: InputKind; progress: VoteProgress 
 }
 
 /** An Aztec transaction of this voter's, linked to the explorer. */
-function TxHash({ hash }: { hash: string }) {
-  return (
-    <>
-      {' '}
-      Aztec tx <ExplorerLink chain="aztec" kind="tx" id={hash} />
-    </>
-  )
-}
-
-/** What Aztec showed of the input once it was sent. Either way it counts only once the epoch is proven and the tally is. */
-function Confirmation({ head }: { head: HeadStatus | undefined }) {
-  const shown =
-    head === 'head'
-      ? "Aztec shows it as the slot's latest input"
-      : head === 'superseded'
-        ? 'A later input (for example a mask) follows it, and it still counts'
-        : head === 'dropped'
-          ? "Aztec shows it, but it does not extend the slot's latest usable input, so the tally will ignore it: cast again"
-          : head === 'unseen'
-            ? 'Aztec does not show it yet'
-            : undefined
-  return <span className="muted small">{shown ? `${shown}; c` : 'C'}onfirmed once proven.</span>
-}
-
 /** The Aztec transaction that added this browser's slot to the census, read from the contract's public logs. */
 function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
   const aztecTx = poll.aztec?.txs.members[index]
@@ -103,15 +81,6 @@ function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
       Aztec tx <ExplorerLink chain="aztec" kind="tx" id={aztecTx} />
     </span>
   )
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(url)
 }
 
 const registration = (registered: boolean | undefined) => (registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll')

@@ -4,18 +4,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAccount, useReadContracts, useWriteContract } from 'wagmi'
 import { formatUnits, parseEventLogs, stringToHex, zeroAddress, type Address } from 'viem'
 import { Plus, Trash } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, CHAIN, COMMITTEE_SIZES, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, FEE_TOKEN, INTERFOLD_ADDRESS, IS_MAINNET, MEMBERS, PARAM_SET } from '../config'
+import { BOARD_ADDRESS, CHAIN, COMMITTEE_SIZES, COMPUTE_PROVIDER_PARAMS, cryptoConfigId, FAUCET_ADDRESS, FEE_TOKEN, GATES, INTERFOLD_ADDRESS, IS_MAINNET, MEMBERS, PARAM_SET } from '../config'
 import { CountryPicker, MAX_COUNTRIES } from '../components/CountryPicker'
 import { Notice } from '../components/PollBits'
-import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispProgramAbi, crispSignalAztecAbi, crispSignalMembersAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
+import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, crispSignalGatedAbi, crispSignalMembersAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
 import { errorMessage, formatDuration, OPTION_COLORS } from '../lib/format'
 import { DurationInput } from '../components/DurationInput'
-import { SessionGate } from '../components/SessionGate'
+import { CustomList, SessionGate } from '../components/SessionGate'
 import { loadDeployment, loadPassportSdk } from '../lib/aztec'
+import { gatesConfig, idAndListGates } from '../lib/gates'
 import { uploadMetadata, uploadVoterList } from '../lib/ipfs'
-import { censusOf, membersClient, membersConfig } from '../lib/members'
+import { censusOf, membersConfig, type VoterList } from '../lib/members'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
-import { useSessionNodes, votersOf, type Gate } from '../lib/sessionNodes'
+import { loadPilotDeployment, pilotClient, type PilotPath } from '../lib/pilot'
+import { useSessionNodes, votersOf, type Gate, type Voters } from '../lib/sessionNodes'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
 import { MAX_LIST_SIZE } from '../lib/voterList'
@@ -27,8 +29,6 @@ const DAY = 86400
 const MIN_DURATION = 5 * MINUTE
 /** What follows the close of voting before results: Aztec's epoch proof, the root's trip to Ethereum, the compute, the decryption. */
 const RESULT_DELAY = '1–3 hours'
-/** A voter-list poll's: the program's three hours to publish the last ballots, the compute, the decryption. */
-const LIST_RESULT_DELAY = '3–5 hours'
 /** Time between filling in the form and the transaction landing, kept free under the network's cap. */
 const SUBMIT_SLACK = 10 * MINUTE
 /**
@@ -49,13 +49,38 @@ const COMMITTEES = [
 /** Covers the quote moving between the preview and the transaction (time passes, the window shrinks). */
 const FEE_SLACK_BPS = 200n
 
-/** Who may vote: people with a document (ZKPassport, on Aztec), or the addresses of a list (testnet pilot, `lib/members.ts`). */
-type Audience = 'documents' | 'list'
+/**
+ * Who may vote: people with a document (ZKPassport), the addresses of a list (testnet pilot, `lib/members.ts`), or people who have both
+ * (testnet pilot, `lib/gates.ts`). Each has a board of its own.
+ */
+type Audience = 'documents' | 'list' | 'both'
 
-/** What the board stores of a voter list. */
-type Census = { censusRoot: bigint; censusCid: string }
+const AUDIENCES: { value: Audience; label: string; offered: boolean; hint?: string }[] = [
+  { value: 'documents', label: 'People with an ID', offered: true },
+  {
+    value: 'list',
+    label: 'Voter list',
+    offered: MEMBERS !== undefined,
+    hint: 'Pilot. Each Ethereum address on the list votes with a signature of its wallet, and the ballot is cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.',
+  },
+  {
+    value: 'both',
+    label: 'Both',
+    offered: GATES !== undefined,
+    hint: 'Pilot. Voters register once, with an ID and with a wallet on the list, and then vote. One vote per document and per address. Choices are secret, but anyone can see which addresses registered. Contract wallets, such as a Safe, cannot register.',
+  },
+]
+const OFFERED = AUDIENCES.filter((a) => a.offered)
 
-type Step = 'idle' | 'uploading' | 'committing' | 'listing' | 'approving' | 'creating'
+/** Where the addresses of a voter list come from: Session's node operators and stakers, or whatever the creator pastes. */
+type ListSource = 'session' | 'custom'
+/** No group of Session's: only the pasted addresses. */
+const NO_GROUPS: Gate = { operators: false, minNodes: 1, perNode: false, contributors: false, minStake: 0, nodes: '', extra: '' }
+
+/** A voter list as published: what the boards keep of it, and its voter tree. */
+type PublishedList = { cid: string; list: VoterList }
+
+type Step = 'idle' | 'uploading' | 'committing' | 'listing' | 'approving' | 'creating' | 'opening'
 
 const STEP_LABEL: Record<Step, string> = {
   idle: '',
@@ -64,11 +89,12 @@ const STEP_LABEL: Record<Step, string> = {
   listing: 'Publishing the voter list to IPFS…',
   approving: 'Approve the fee token in your wallet…',
   creating: 'Confirm the poll in your wallet…',
+  opening: 'Opening your poll…',
 }
 
-function inputWindow(startDelay: number, duration: number, publishWindow: number): [bigint, bigint] {
+function inputWindow(startDelay: number, duration: number): [bigint, bigint] {
   const start = Math.floor(Date.now() / 1000) + startDelay
-  return [BigInt(start), BigInt(start + duration + publishWindow)]
+  return [BigInt(start), BigInt(start + duration)]
 }
 
 const when = (offsetSeconds: number) =>
@@ -99,62 +125,34 @@ type Setup = {
   /** Interfold's compute window must cover this: the time Aztec needs to deliver the input root. */
   remoteFinalityWindow: number
   computeWindow: number
-  /** Seconds the E3's window goes on after voting closes, to publish the last ballots (voter-list polls). */
-  publishWindow: number
 }
 
-/** The same for a voter-list poll, whose program runs on Ethereum alone. */
-async function loadListSetup(): Promise<Setup> {
-  const { board, program } = membersConfig()
+/** The pilots have a board, a program and an Ethereum endpoint of their own. */
+async function loadSetup(audience: Audience): Promise<Setup> {
+  const pilot = audience === 'documents' ? undefined : audience === 'list' ? membersConfig().board : gatesConfig().board
+  const [board, client] = pilot ? [pilot, pilotClient] : [BOARD_ADDRESS, publicClient]
   const interfold = { address: INTERFOLD_ADDRESS, abi: interfoldAbi } as const
-  const crisp = { address: program, abi: crispProgramAbi } as const
-  const [feeToken, timeouts, maxDuration, registry, publishWindow, minVotingDuration] = await Promise.all([
-    membersClient.readContract({ ...interfold, functionName: 'feeToken' }),
-    membersClient.readContract({ ...interfold, functionName: 'getTimeoutConfig' }),
-    membersClient.readContract({ ...interfold, functionName: 'maxDuration' }),
-    membersClient.readContract({ ...interfold, functionName: 'ciphernodeRegistry' }),
-    membersClient.readContract({ ...crisp, functionName: 'availabilityFinalizationWindow' }),
-    membersClient.readContract({ ...crisp, functionName: 'MIN_VOTING_DURATION' }),
-  ])
-  const [randomness, sortition] = await Promise.all([
-    membersClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
-    membersClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
-  ])
-  return {
-    board,
-    program,
-    feeToken,
-    keyReservation: Number(randomness + sortition + timeouts.dkgWindow),
-    maxSpan: Number(maxDuration - timeouts.computeWindow - timeouts.decryptionWindow - publishWindow),
-    minVotingDuration: Number(minVotingDuration),
-    remoteFinalityWindow: 0,
-    computeWindow: Number(timeouts.computeWindow),
-    publishWindow: Number(publishWindow),
-  }
-}
-
-async function loadSetup(): Promise<Setup> {
-  // `loadDeployment` reads the program from the board and its Aztec contract from the program, and refuses either if it is not the
-  // one this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
+  // Both read the program from the board and its Aztec contract from the program. `loadDeployment` refuses either if it is not the one
+  // this build is pinned to: before the creator approves or pays anything, so no one pays for a poll this build would not open.
   const [{ program }, feeToken, timeouts, maxDuration, registry] = await Promise.all([
-    loadDeployment(),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'feeToken' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getTimeoutConfig' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'maxDuration' }),
-    publicClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'ciphernodeRegistry' }),
+    pilot ? loadPilotDeployment(pilot) : loadDeployment(),
+    client.readContract({ ...interfold, functionName: 'feeToken' }),
+    client.readContract({ ...interfold, functionName: 'getTimeoutConfig' }),
+    client.readContract({ ...interfold, functionName: 'maxDuration' }),
+    client.readContract({ ...interfold, functionName: 'ciphernodeRegistry' }),
   ])
   const [randomness, sortition, minVotingDuration, remoteFinalityWindow] = await Promise.all([
-    publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
-    publicClient.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
-    publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
-    publicClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
+    client.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'randomnessRequestTimeout' }),
+    client.readContract({ address: registry, abi: ciphernodeRegistryAbi, functionName: 'sortitionSubmissionWindow' }),
+    client.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'minVotingDuration' }),
+    client.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'remoteFinalityWindow' }),
   ])
   // A pinned fee token is part of what the creator approves: never take another one from the Interfold.
   if (FEE_TOKEN && feeToken.toLowerCase() !== FEE_TOKEN.toLowerCase()) {
     throw new Error(`The Interfold charges in ${feeToken}, but this app expects ${FEE_TOKEN}.`)
   }
   return {
-    board: BOARD_ADDRESS,
+    board,
     program,
     feeToken,
     keyReservation: Number(randomness + sortition + timeouts.dkgWindow),
@@ -162,7 +160,6 @@ async function loadSetup(): Promise<Setup> {
     minVotingDuration: Number(minVotingDuration),
     remoteFinalityWindow: Number(remoteFinalityWindow),
     computeWindow: Number(timeouts.computeWindow),
-    publishWindow: 0,
   }
 }
 
@@ -210,18 +207,24 @@ export function CreatePollPage() {
   const allowMockDocuments = boardAllowsMock && wantMockDocuments
 
   const [audience, setAudience] = useState<Audience>('documents')
-  const usesList = audience === 'list'
-  const [gate, setGate] = useState<Gate>({ operators: true, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' })
+  const usesList = audience !== 'documents'
+  const usesId = audience !== 'list'
+  const [gate, setGate] = useState<Gate>({ operators: true, minNodes: 1, perNode: false, contributors: false, minStake: 0, nodes: '', extra: '' })
+  const [listSource, setListSource] = useState<ListSource>('session')
+  const [customList, setCustomList] = useState('')
   const sessionNodes = useSessionNodes(usesList)
-  const voters = useMemo(() => (sessionNodes.data ? votersOf(sessionNodes.data, gate) : undefined), [sessionNodes.data, gate])
+  const voters = useMemo(
+    () => (sessionNodes.data ? votersOf(sessionNodes.data, listSource === 'session' ? { ...gate, perNode: gate.perNode && !usesId } : { ...NO_GROUPS, extra: customList }) : undefined),
+    [sessionNodes.data, listSource, gate, customList, usesId],
+  )
   // A list this page has already published, so a retry of a failed step does not publish it again.
-  const [published, setPublished] = useState<{ members: string; census: Census }>()
+  const [published, setPublished] = useState<PublishedList>()
 
   const [step, setStep] = useState<Step>('idle')
   const [error, setError] = useState<string>()
   const [metadataCid, setMetadataCid] = useState<{ cid: string; json: string }>()
 
-  const setupRead = useQuery({ queryKey: ['setup', usesList], queryFn: usesList ? loadListSetup : loadSetup, staleTime: Infinity })
+  const setupRead = useQuery({ queryKey: ['setup', audience], queryFn: () => loadSetup(audience), staleTime: Infinity })
   const setup = setupRead.data
   const feeToken = setup?.feeToken
   // wagmi also lists mainnet (for ConnectKit's ENS lookups), so reads name the chain explicitly.
@@ -238,7 +241,7 @@ export function CreatePollPage() {
 
   const fee = useQuery({
     queryKey: ['quote', committeeSize, startDelay, duration, setup],
-    queryFn: () => quote(setup!, committeeSize, inputWindow(startDelay, duration, setup!.publishWindow)),
+    queryFn: () => quote(setup!, committeeSize, inputWindow(startDelay, duration)),
     enabled: Boolean(setup),
     refetchInterval: 30_000,
   })
@@ -256,14 +259,14 @@ export function CreatePollPage() {
     if (sessionNodes.error) problems.push(`Could not load the Session nodes: ${errorMessage(sessionNodes.error)}`)
     if (voters) {
       problems.push(...voters.problems)
-      if (voters.members.length === 0) problems.push('Nobody can vote yet: choose a group or add an address.')
+      if (voters.members.length === 0) problems.push(listSource === 'session' ? 'Nobody can vote yet: choose a group or add an address.' : 'Nobody can vote yet: add an address.')
       if (voters.members.length > MAX_LIST_SIZE) problems.push(`A list holds up to ${MAX_LIST_SIZE.toLocaleString('en')} addresses.`)
     }
   }
-  if (!usesList && nationalityMode !== NationalityMode.None && countries.length === 0) {
+  if (usesId && nationalityMode !== NationalityMode.None && countries.length === 0) {
     problems.push('Pick at least one country, or allow any nationality.')
   }
-  if (!usesList && nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
+  if (usesId && nationalityMode === NationalityMode.In && allowMockDocuments && !countries.includes(MOCK_NATIONALITY)) {
     problems.push('Mock IDs carry the nationality ZKR: add "Zero Knowledge Republic" to the list, or turn off mock IDs.')
   }
   if (setup && setup.computeWindow < setup.remoteFinalityWindow) {
@@ -299,15 +302,22 @@ export function CreatePollPage() {
     }
   }
 
-  /** Publishes the list to IPFS, and returns what the board stores of it. */
-  async function publishVoters(addresses: Address[]): Promise<Census> {
-    const members = addresses.join()
-    if (published?.members === members) return published.census
+  async function publishVoters({ members: addresses, votes }: Voters): Promise<PublishedList> {
+    if (published?.list.members.join() === addresses.join() && published.list.votes?.join() === votes?.join()) return published
     setStep('listing')
-    const { root } = await censusOf(addresses)
-    const census = { censusRoot: root, censusCid: await uploadVoterList(addresses) }
-    setPublished({ members, census })
-    return census
+    const publication = { list: await censusOf({ addresses, votes }), cid: await uploadVoterList({ addresses, votes }) }
+    setPublished(publication)
+    return publication
+  }
+
+  /** Requests the poll from a pilot's board, and opens its page. */
+  async function createPilotPoll(path: PilotPath, simulate: () => Promise<{ request: Parameters<typeof writeContractAsync>[0] }>) {
+    const { request } = await simulate()
+    const receipt = await pilotClient.waitForTransactionReceipt({ hash: await writeContractAsync(request) })
+    if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
+    const [created] = parseEventLogs({ abi: path === 'list' ? crispSignalMembersAbi : crispSignalGatedAbi, eventName: 'PollCreated', logs: receipt.logs })
+    setStep('opening')
+    navigate(`/${path}/${created.args.pollId}`, { state: { created: true } })
   }
 
   async function submit(event: FormEvent) {
@@ -334,15 +344,15 @@ export function CreatePollPage() {
       // The Aztec contract verifies proofs against ZKPassport's commitment to the country list, which Ethereum cannot compute: the
       // creator supplies it, and voters' browsers recompute it from the list before they register.
       let nationalityCommitment = 0n
-      if (!usesList && nationalityMode !== NationalityMode.None) {
+      if (audience === 'documents' && nationalityMode !== NationalityMode.None) {
         setStep('committing')
         nationalityCommitment = await (await loadPassportSdk()).nationalityCommitment(nationalityMode, ruleCountries)
       }
 
-      const census = voters && usesList ? await publishVoters(voters.members) : undefined
+      const voterList = voters && usesList ? await publishVoters(voters) : undefined
 
       // Quote the exact window the transaction will request, then allow a little drift.
-      const window = inputWindow(startDelay, duration, setup.publishWindow)
+      const window = inputWindow(startDelay, duration)
       const current = await quote(setup, committeeSize, window)
       const maxFee = current + (current * FEE_SLACK_BPS) / 10_000n
 
@@ -359,33 +369,8 @@ export function CreatePollPage() {
       }
 
       setStep('creating')
-      if (census) {
-        const { request } = await membersClient.simulateContract({
-          account: address,
-          address: board,
-          abi: crispSignalMembersAbi,
-          functionName: 'createPoll',
-          args: [
-            {
-              ...census,
-              metadataCid: cid,
-              numOptions: BigInt(trimmedOptions.length),
-              inputWindow: window,
-              committeeSize,
-              paramSet: PARAM_SET,
-              computeProviderParams: stringToHex(COMPUTE_PROVIDER_PARAMS),
-              expectedCryptoConfigId: cryptoConfigId(PARAM_SET, committeeSize),
-              maxFee,
-            },
-          ],
-        })
-        const receipt = await membersClient.waitForTransactionReceipt({ hash: await writeContractAsync(request) })
-        if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
-        const [created] = parseEventLogs({ abi: crispSignalMembersAbi, eventName: 'PollCreated', logs: receipt.logs })
-        navigate(`/members/${created.args.pollId}`, { state: { created: true } })
-        return
-      }
-      const request = {
+      // What every board takes.
+      const round = {
         metadataCid: cid,
         numOptions: BigInt(trimmedOptions.length),
         inputWindow: window,
@@ -393,12 +378,26 @@ export function CreatePollPage() {
         paramSet: PARAM_SET,
         computeProviderParams: stringToHex(COMPUTE_PROVIDER_PARAMS),
         expectedCryptoConfigId: cryptoConfigId(PARAM_SET, committeeSize),
+        maxFee,
+      } as const
+      if (voterList) {
+        const { cid: censusCid, list } = voterList
+        const call = { account: address, address: board, functionName: 'createPoll' } as const
+        if (usesId) {
+          const gates = await idAndListGates({ minAge: BigInt(minAge), allowMockDocuments, nationalityMode, countries: ruleCountries }, list, censusCid)
+          await createPilotPoll('gated', () => pilotClient.simulateContract({ ...call, abi: crispSignalGatedAbi, args: [{ ...round, gates }] }))
+        } else {
+          await createPilotPoll('list', () => pilotClient.simulateContract({ ...call, abi: crispSignalMembersAbi, args: [{ ...round, censusRoot: list.root, censusCid }] }))
+        }
+        return
+      }
+      const request = {
+        ...round,
         minAge: BigInt(minAge),
         allowMockDocuments,
         nationalityMode,
         countries: ruleCountries,
         nationalityCommitment,
-        maxFee,
       } as const
       const { request: simulated } = await publicClient.simulateContract({
         account: address,
@@ -411,17 +410,19 @@ export function CreatePollPage() {
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       if (receipt.status !== 'success') throw new Error('The poll transaction reverted.')
       const [created] = parseEventLogs({ abi: crispSignalAztecAbi, eventName: 'PollCreated', logs: receipt.logs })
+      setStep('opening')
       await queryClient.invalidateQueries({ queryKey: ['polls'] })
       // The poll page offers its link to share: polls are unlisted, so voters find it only through the creator.
       navigate(`/poll/${created.args.pollId}`, { state: { created: true } })
     } catch (e) {
       setError(errorMessage(e))
-    } finally {
+      // Only here: the poll page takes a moment to load, and a button that came back meanwhile would publish the poll again.
       setStep('idle')
     }
   }
 
   const busy = step !== 'idle'
+  const hint = OFFERED.find((a) => a.value === audience)?.hint
   const wrongChain = address && chainId !== CHAIN.id
 
   return (
@@ -474,29 +475,39 @@ export function CreatePollPage() {
 
           <section className="card stack">
             <h2>Who can vote</h2>
-            {MEMBERS && (
+            {OFFERED.length > 1 && (
               <div className="field">
                 <div className="segmented">
-                  {(
-                    [
-                      ['documents', 'People with an ID'],
-                      ['list', 'Session community'],
-                    ] as const
-                  ).map(([value, label]) => (
+                  {OFFERED.map(({ value, label }) => (
                     <button type="button" key={value} className={audience === value ? 'active' : ''} aria-pressed={audience === value} onClick={() => setAudience(value)}>
                       {label}
                     </button>
                   ))}
                 </div>
-                {usesList && (
-                  <span className="hint">
-                    Pilot. Each listed Ethereum address gets one vote, signed with its wallet. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.
-                  </span>
-                )}
+                {hint && <span className="hint">{hint}</span>}
               </div>
             )}
-            {usesList && <SessionGate gate={gate} onChange={setGate} voters={voters} />}
-            {!usesList && (
+            {usesList && (
+              <>
+                <div className="field">
+                  <span className="label">Who is on the list</span>
+                  <div className="segmented">
+                    {(
+                      [
+                        ['session', 'Session community'],
+                        ['custom', 'Custom list'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button type="button" key={value} className={listSource === value ? 'active' : ''} aria-pressed={listSource === value} onClick={() => setListSource(value)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {listSource === 'session' ? <SessionGate gate={gate} onChange={setGate} voters={voters} onePerPerson={usesId} /> : <CustomList value={customList} onChange={setCustomList} voters={voters} />}
+              </>
+            )}
+            {usesId && (
               <>
                 <div className="field">
                   <label htmlFor="age">Minimum age</label>
@@ -574,7 +585,7 @@ export function CreatePollPage() {
                 {durationProblem ?? `Closes ${when(startDelay + duration)}.${latestClose !== undefined ? ` At most ${formatDuration(Math.max(0, latestClose - startDelay))} with this start.` : ''}`}
               </span>
             </div>
-            <p className="meta">Results arrive {usesList ? LIST_RESULT_DELAY : RESULT_DELAY} after voting closes.</p>
+            <p className="meta">Results arrive {RESULT_DELAY} after voting closes.</p>
             <div className="field">
               <span className="label">Committee</span>
               <div className="segmented">

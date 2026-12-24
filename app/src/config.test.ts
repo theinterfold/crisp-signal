@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isAddress } from 'viem'
 
 /** `config.ts` reads `import.meta.env` when it loads: load it fresh under a controlled environment. */
 async function loadConfig(env: Record<string, string>) {
@@ -72,11 +71,16 @@ describe('config', () => {
     expect((await import('./config')).FEE_FPC_ADDRESS).toBe(`0x${'cd'.repeat(32)}`)
   })
 
-  // viem refuses an address whose checksum is wrong, so one mistyped digit's case takes every voter-list page down.
-  it('the voter-list board and program are addresses viem accepts', async () => {
-    const { MEMBERS } = await loadConfig({})
-    expect(isAddress(MEMBERS!.board)).toBe(true)
-    expect(isAddress(MEMBERS!.program)).toBe(true)
+  it('testnet has voter-list polls only when the build names their board', async () => {
+    expect((await loadConfig({ VITE_MEMBERS_BOARD_ADDRESS: '' })).MEMBERS).toBeUndefined()
+    expect((await loadConfig({ VITE_MEMBERS_BOARD_ADDRESS: PROGRAM })).MEMBERS).toMatchObject({ board: PROGRAM })
+  })
+
+  it('testnet has polls with gates only when the build names their board, and then needs the addresses of the gates it knows', async () => {
+    const gates = { VITE_GATES_BOARD_ADDRESS: PROGRAM, VITE_ID_GATE_ADDRESS: AZTEC, VITE_LIST_GATE_ADDRESS: FPC }
+    expect((await loadConfig({ ...gates, VITE_GATES_BOARD_ADDRESS: '' })).GATES).toBeUndefined()
+    expect((await loadConfig(gates)).GATES).toMatchObject({ board: PROGRAM, idGate: AZTEC, listGate: FPC })
+    await expect(loadConfig({ ...gates, VITE_LIST_GATE_ADDRESS: '' })).rejects.toThrow(/VITE_LIST_GATE_ADDRESS/)
   })
 
   it('mainnet pins the program and the Aztec contract and reads Ethereum from its own endpoint, not through the CRISP server', async () => {
@@ -91,8 +95,9 @@ describe('config', () => {
     expect(config.PINNED_DEPLOYMENT).toEqual({ program: PROGRAM, aztecContract: AZTEC })
     expect(config.RPC_URL).toBe('https://ethereum-rpc.publicnode.com')
     expect(config.RPC_URL).not.toContain('crisp.example.org')
-    // Voter-list polls are a testnet pilot.
+    // Voter-list polls and polls with gates are testnet pilots.
     expect(config.MEMBERS).toBeUndefined()
+    expect(config.GATES).toBeUndefined()
   })
 
   it('mainnet refuses to load without a pin or the independent endpoint', async () => {

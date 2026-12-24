@@ -1,8 +1,7 @@
-import type { Address } from 'viem'
 import { IPFS_GATEWAY } from '../config'
 import { assertBytesMatchCid, rawCid } from './cid'
 import { canonicalMetadataJson, parseMetadata, type PollMetadata } from './metadata'
-import { MAX_LIST_BYTES, parseVoterList, type VoterListDocument } from './voterList'
+import { MAX_LIST_BYTES, parseVoterList, type VoterListDocument, type VoterVotes } from './voterList'
 
 const cache = new Map<string, Promise<PollMetadata>>()
 
@@ -68,17 +67,17 @@ export async function uploadMetadata(metadata: PollMetadata): Promise<string> {
   return cid
 }
 
-export const fetchVoterList = async (cid: string): Promise<Address[]> => parseVoterList(await fetchVerified(cid, MAX_LIST_BYTES)).addresses
+export const fetchVoterList = async (cid: string): Promise<VoterListDocument> => parseVoterList(await fetchVerified(cid, MAX_LIST_BYTES))
 
 /**
  * Pins a voter list and reads it back before the creator pays: the CRISP server gets it from the public gateway too, and a poll whose
  * list nobody can read takes no votes.
  */
-export async function uploadVoterList(members: Address[]): Promise<string> {
-  const cid = await pin('/api/pin?kind=voters', { schema: 'crisp-signal/voters@1', addresses: members })
+export async function uploadVoterList({ addresses, votes }: VoterVotes): Promise<string> {
+  const cid = await pin('/api/pin?kind=voters', { schema: 'crisp-signal/voters@1', addresses, votes })
   const published = await fetchVoterList(cid).catch((error: unknown) => {
     throw new Error(`The voter list was published but could not be read back from IPFS, so no poll was created: ${error instanceof Error ? error.message : String(error)}`)
   })
-  if (published.join() !== members.join()) throw new Error('The CID returned for the voter list names a different list than the one sent.')
+  if (published.addresses.join() !== addresses.join() || published.votes?.join() !== votes?.join()) throw new Error('The CID returned for the voter list names a different list than the one sent.')
   return cid
 }

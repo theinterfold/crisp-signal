@@ -65,7 +65,7 @@ function countryLabel(codes: readonly string[]) {
 }
 
 /** Human-readable eligibility rules, one per chip. */
-export function eligibilityChips(rules: PollRules): string[] {
+export function eligibilityChips(rules: Omit<PollRules, 'nationalityCommitment'>): string[] {
   const chips = ['One vote per document']
   if (rules.minAge > 0) chips.push(`Age ${rules.minAge}+`)
   if (rules.nationalityMode === NationalityMode.In) chips.push(`Nationals of ${countryLabel(rules.countries)}`)

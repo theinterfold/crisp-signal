@@ -326,6 +326,18 @@ export async function createTransactionAccount(): Promise<TransactionAccount> {
   }
 }
 
+/**
+ * The page's session as sent by a fresh account: what one transaction of a testnet pilot is sent from (`castInput.ts`, `gatedVote.ts`). The CRISP
+ * servers of the pilots issue no fee tickets, so Aztec's SponsoredFPC pays, also on a testnet build whose other polls use a CrispFpc.
+ */
+export async function transactionSession(): Promise<AztecSession> {
+  const [session, { connectFee, sessionFee }] = await Promise.all([getSession(), import('./fee')])
+  const { address } = await freshAccount(session.wallet)
+  const setup = await connectFee(session.wallet, session.node, address, { ticketUrl: '' })
+  const sender: AztecSession = { ...session, address, fee: sessionFee(setup), nextFee: async () => sender.fee }
+  return sender
+}
+
 let clientPromise: Promise<DeployedCrispAztec> | undefined
 
 /** The `crisp_aztec` contract as a voter's session calls it. */
