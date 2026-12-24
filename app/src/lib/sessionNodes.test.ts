@@ -16,13 +16,21 @@ const snapshot: SessionSnapshot = {
     [12, 'ef'.repeat(32), 1, [[1, 1e13], [2, 5e9]]],
   ],
 }
-const none: Gate = { operators: false, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' }
+const none: Gate = { operators: false, minNodes: 1, perNode: false, contributors: false, minStake: 0, nodes: '', extra: '' }
 const voters = (gate: Partial<Gate>) => votersOf(snapshot, { ...none, ...gate })
 
 describe('the voters a gate takes', () => {
   it('counts an operator once, and drops those below the node count', () => {
     expect(voters({ operators: true }).members).toEqual([BIG, SMALL])
     expect(voters({ operators: true, minNodes: 2 }).members).toEqual([BIG])
+  })
+
+  it('gives an operator a vote for each node taken when asked to, and everyone else one', () => {
+    const everyone = { operators: true, perNode: true, contributors: true, extra: `${OUTSIDER} ${BIG}` }
+    expect(voters(everyone)).toMatchObject({ members: [BIG, SMALL, STAKER, DUST, OUTSIDER], votes: [2, 1, 1, 1, 1] })
+    expect(voters({ ...everyone, perNode: false }).votes).toBeUndefined()
+    // One node each is one vote each, which a list does not spell out.
+    expect(voters({ ...everyone, nodes: '11 12' }).votes).toBeUndefined()
   })
 
   it('takes stakers who run no node, by their total stake', () => {
@@ -50,4 +58,5 @@ it('tells who is on a list from the snapshot, not from its creator', () => {
   const groups = groupVoters(snapshot, [BIG, DUST, OUTSIDER])
   expect(groups).toMatchObject({ operators: 1, contributors: 1, others: 1, allOperators: 2, allContributors: 2 })
   expect([BIG, DUST, OUTSIDER].map(groups.of)).toEqual(['operator', 'contributor', 'other'])
+  expect([BIG, SMALL, DUST, OUTSIDER].map(groups.nodes)).toEqual([2, 1, 0, 0])
 })

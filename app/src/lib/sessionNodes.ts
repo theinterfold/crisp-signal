@@ -20,11 +20,13 @@ export type SessionSnapshot = {
 /** SESH has 9 decimals. */
 const SESH = 1e9
 
-/** Which addresses a voter list takes: any mix of operators, stakers and pasted addresses, one vote each. */
+/** Which addresses a voter list takes: any mix of operators, stakers and pasted addresses. */
 export type Gate = {
   operators: boolean
   /** Only operators running at least this many nodes. */
   minNodes: number
+  /** An operator has a vote for each of their nodes taken, not just one. Everyone else on the list has one. */
+  perNode: boolean
   /** Stakers who run no node themselves. */
   contributors: boolean
   /** Only stakers with at least this much SESH in the nodes taken. */
@@ -34,7 +36,7 @@ export type Gate = {
   extra: string
 }
 
-export type Voters = { members: Address[]; operators: number; contributors: number; extra: number; problems: string[] }
+export type Voters = { members: Address[]; /** Absent when everyone has one. */ votes?: number[]; operators: number; contributors: number; extra: number; problems: string[] }
 
 const nodeCounts = (snapshot: SessionSnapshot) => {
   const counts = new Map<number, number>()
@@ -58,16 +60,18 @@ export function votersOf(snapshot: SessionSnapshot, gate: Gate): Voters {
   if (pasted.invalid.length > 0) problems.push(`Not an Ethereum address: ${pasted.invalid[0].slice(0, 44)}`)
 
   const counts = nodeCounts(snapshot)
-  const operators = new Set<number>()
+  const operators = new Map<number, number>()
   const stakes = new Map<number, number>()
   for (const [, , operator, stakers] of nodes) {
-    if (gate.operators && counts.get(operator)! >= gate.minNodes) operators.add(operator)
+    if (gate.operators && counts.get(operator)! >= gate.minNodes) operators.set(operator, (operators.get(operator) ?? 0) + 1)
     if (gate.contributors) for (const [staker, stake] of stakers) if (!counts.has(staker)) stakes.set(staker, (stakes.get(staker) ?? 0) + stake)
   }
   const contributors = [...stakes].filter(([, stake]) => stake >= gate.minStake * SESH).map(([staker]) => staker)
-  const session = [...operators, ...contributors].map((i) => snapshot.addresses[i])
+  const session = [...operators.keys(), ...contributors].map((i) => snapshot.addresses[i])
   const { members } = parseMembers([...session, ...pasted.members].join(' '))
-  return { members, operators: operators.size, contributors: contributors.length, extra: members.length - session.length, problems }
+  const votesByAddress = new Map([...operators].map(([i, nodes]) => [snapshot.addresses[i], nodes]))
+  const votes = gate.perNode ? members.map((member) => votesByAddress.get(member) ?? 1) : undefined
+  return { members, votes: votes?.some((n) => n > 1) ? votes : undefined, operators: operators.size, contributors: contributors.length, extra: members.length - session.length, problems }
 }
 
 export type VoterGroup = 'operator' | 'contributor' | 'other'
@@ -77,8 +81,11 @@ export function groupVoters(snapshot: SessionSnapshot, members: readonly Address
   const counts = nodeCounts(snapshot)
   const groups = new Map<string, VoterGroup>(snapshot.addresses.map((address, i) => [address, counts.has(i) ? 'operator' : 'contributor']))
   const of = (address: Address): VoterGroup => groups.get(address) ?? 'other'
+  const nodesOf = new Map([...counts].map(([i, nodes]) => [snapshot.addresses[i], nodes]))
   const count = (group: VoterGroup) => members.filter((member) => of(member) === group).length
-  return { of, operators: count('operator'), contributors: count('contributor'), others: count('other'), allOperators: counts.size, allContributors: snapshot.addresses.length - counts.size }
+  /** How many nodes an address runs. */
+  const nodes = (address: Address) => nodesOf.get(address) ?? 0
+  return { of, nodes, operators: count('operator'), contributors: count('contributor'), others: count('other'), allOperators: counts.size, allContributors: snapshot.addresses.length - counts.size }
 }
 
 export const useSessionNodes = (enabled = true) =>

@@ -194,9 +194,11 @@ After changing the contracts, regenerate the app's ABI from `contracts/out` into
 Aztec like the others, on a program of their own (`CRISPAztecListProgram`, `CrispAztecList`). Nobody registers: a voter signs the
 encrypted ballot with the listed wallet, and the browser casts it on Aztec.
 
-- **The creator picks the voters**: Session node operators (all, or those running at least N nodes), people who stake in a
+- **The creator picks the voters**: any addresses ("Custom list"), or the Session community: node operators (all, or those running at least N nodes), people who stake in a
   node without running one (optionally above a minimum stake), only the people of chosen nodes, extra addresses, or a mix. Each
-  address gets one vote, whatever the groups it is in.
+  address gets one vote, whatever the groups it is in, unless the creator gives operators **one vote per node**. The list then says how
+  many votes each address has, the root covers it, and the poll page checks it against Session's contract. The total stays the only
+  thing published, but few and unequal weights can show how a large operator voted. A poll that also asks for an ID has one vote per person.
 - **The poll page says who is on a list by itself.** The nodes, operators and stakers are read from Session's contract on
   Arbitrum at one block and shipped with the app (`app/src/data/sessionNodes.json`). Anything else on a
   list is shown as added by the creator.
@@ -229,11 +231,38 @@ CRISP_AZTEC_LIST_PROGRAM=0x<program> forge script script/DeployMembers.s.sol --r
 A testnet build has these polls when `VITE_MEMBERS_BOARD_ADDRESS` names the board (`app/.env.example`). They are at `/list/<id>`,
 numbered apart from the main board's.
 
+### Polls with gates (testnet pilot)
+
+`CrispSignalGated` is a third board, on Sepolia only. A poll names 1 to 4 **gates**: Aztec contracts that decide who may vote. A voter
+passes all of them once, to register a voting key made for the poll, and then votes with that key. The site knows two gates, an ID
+checked with ZKPassport and a voter list, and its create page offers them together ("Both").
+
+- **Anyone can add a gate** without changing CRISP or the board: a gate is a contract with one private function. How to write one is in the CRISP repo
+  (`extensions/aztec/contracts/README.md`, "Writing a gate"). For this site to explain a gate and pass it, add it in the three places the head of
+  `app/src/lib/gates.ts` names. A poll with a gate the site does not know is shown, but nobody can register for it here.
+- **Gates are fixed when the poll is requested**, and reach Aztec with the request from Ethereum. What the creator says of a gate (the ID
+  rules, the list's CID) is only shown if it gives the setting the gate checks.
+- **An address on a voter list is public, a document is not.** The list gate leaves a mark that anyone with the list can match to an
+  address, and it is in the transaction that registers the voting key. So anyone can see which addresses registered and with which
+  key, and when that key has a ballot or a mask on it. The ID gate reveals nothing about who registered.
+- **The voting key lives in the voter's browser**, with the same backup as in the main board's polls.
+- The site offers mock IDs when the main board accepts them, so the ID gate has to be deployed with the same setting.
+
+It needs a CRISP server and a keeper of its own (`PROGRAM_KIND=aztec-gated`, `CRISP_AZTEC_KIND=gated` in the CRISP repo).
+
+```bash
+cd contracts
+CRISP_AZTEC_GATED_PROGRAM=0x<program> forge script script/DeployGated.s.sol --rpc-url sepolia --broadcast --private-key $PRIVATE_KEY
+```
+
+A testnet build has these polls when `VITE_GATES_BOARD_ADDRESS`, `VITE_ID_GATE_ADDRESS` and `VITE_LIST_GATE_ADDRESS` are set
+(`app/.env.example`). They are at `/gated/<id>`, numbered apart from the other boards'.
+
 ## App
 
 ```sh
 cd app
-npm install             # @crisp-e3/sdk 0.31.0 from npm, @crisp-e3/aztec from app/vendor until its voter-list client is published
+npm install             # @crisp-e3/sdk 0.31.0 from npm, @crisp-e3/aztec from app/vendor until its voter-list and gated clients are published
 cp .env.example .env    # set PINATA_JWT; the testnet defaults are today's testnet deployment
 npm run dev             # http://localhost:5180
 npm run build
@@ -292,7 +321,7 @@ one, if a required one is missing or malformed (an optional URL that is set, inc
 | `VITE_MAINNET_AZTEC_EXPLORER_URL` | build | no | default `https://aztecscan.xyz` |
 | `VITE_IPFS_GATEWAY` | build | no | default `https://gateway.pinata.cloud/ipfs/` |
 | `VITE_WALLETCONNECT_PROJECT_ID` | build | no (poll creators only) | a Reown project id that allows `poll.theinterfold.com` |
-| `VITE_FEATURED_POLLS` | build | no | comma-separated poll ids the home page shows, in order; unset shows none. Change it and redeploy to curate |
+| `VITE_FEATURED_POLLS` | build | no | comma-separated poll ids the home page shows, in order; unset shows none. On testnet, `list/3` and `gated/3` are voter-list and gated polls. Change it and redeploy to curate |
 | `VITE_HIDDEN_POLLS` | build | no | comma-separated poll ids this site does not show, even by link (moderation): no content and no voting here, so hiding an open poll ends voting through this site; the creator of a failed round can still claim the refund. They stay public on chain and IPFS. The list is in the bundle, so anyone can read which ids are hidden |
 | `PINATA_JWT` | runtime (the `/api/pin` function), never bundled | yes for poll creation (without it `/api/pin` answers 503) | a Pinata key scoped to `pinJSONToIPFS` |
 | `NODE_OPTIONS` | build | recommended | `--max-old-space-size=8192` |

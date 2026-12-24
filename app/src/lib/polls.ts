@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeAbiParameters, type Address } from 'viem'
-import { BOARD_ADDRESS, FEATURED_POLL_IDS, INTERFOLD_ADDRESS, IS_MAINNET, isHiddenPoll, PINNED_DEPLOYMENT } from '../config'
+import { BOARD_ADDRESS, FEATURED_POLLS, INTERFOLD_ADDRESS, IS_MAINNET, PINNED_DEPLOYMENT } from '../config'
 import { assertPinnedProgram } from './deployment'
 import { crispAztecProgramAbi, crispSignalAztecAbi, E3Stage, interfoldAbi } from './abi'
 import { loadPassportSdk, loadRound, type RoundTxs } from './aztec'
 import { publicClient } from './chain'
+import type { PilotPoll } from './pilot'
 
 /** ZKPassport nationality rule of a poll: any nationality, only the listed countries, or all but the listed countries. */
 export const NationalityMode = { None: 0, In: 1, Out: 2 } as const
@@ -166,6 +167,9 @@ export type Poll = {
   tally?: bigint[]
 }
 
+/** A poll as the landing page shows it. */
+export type FeaturedPoll = (Poll & { path: 'poll' }) | PilotPoll
+
 type BoardPoll = {
   e3Id: bigint
   creator: Address
@@ -260,19 +264,23 @@ export const useRulesCheck = (poll: Pick<Poll, 'e3Id' | 'rules'>) =>
   useQuery({ queryKey: ['rules-check', poll.e3Id.toString()], queryFn: () => checkRules(poll.rules), staleTime: Infinity })
 
 /**
- * The featured polls (`FEATURED_POLL_IDS` without hidden ones), in the configured order. Ethereum reads only, like {@link loadPolls}. An
+ * The featured polls (`FEATURED_POLLS`), in the configured order. Ethereum reads only, like {@link loadPolls}. An
  * id the board does not have (its `getPoll` reverts) is left out and logged, so one mistyped id does not empty the landing page; any
  * other failure fails the load, so the page reports it instead of showing no polls.
  */
-export async function loadFeaturedPolls(): Promise<Poll[]> {
-  const ids = FEATURED_POLL_IDS.filter((id) => !isHiddenPoll(id))
+export async function loadFeaturedPolls(): Promise<FeaturedPoll[]> {
   const settled = await Promise.allSettled(
-    ids.map(async (id) => hydrateOne(id, await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'getPoll', args: [id] }), false)),
+    FEATURED_POLLS.map(async ({ path, id }): Promise<FeaturedPoll> => {
+      // Tested on the variable itself, so a mainnet build drops the pilots.
+      if (import.meta.env.VITE_NETWORK !== 'mainnet' && path !== 'poll') return (await import('./pilot')).loadPilotSummary(path, id)
+      const poll = await publicClient.readContract({ address: BOARD_ADDRESS, abi: crispSignalAztecAbi, functionName: 'getPoll', args: [id] })
+      return { ...(await hydrateOne(id, poll, false)), path: 'poll' }
+    }),
   )
   return settled.flatMap((result, i) => {
     if (result.status === 'fulfilled') return [result.value]
     if (!isUnknownPoll(result.reason)) throw result.reason
-    console.warn(`Featured poll #${ids[i]} is not on the board`, result.reason)
+    console.warn(`Featured poll ${FEATURED_POLLS[i].path}/${FEATURED_POLLS[i].id} is not on the board`, result.reason)
     return []
   })
 }

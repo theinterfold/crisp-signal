@@ -24,6 +24,9 @@ export const capsuleHex = (capsule: Capsule): Hex => `0x${capsule.data.map((fiel
 const artifactOf = async (name: 'CrispAztec' | 'ZKPassportRegistry') =>
   loadContractArtifact((await (name === 'CrispAztec' ? import('./zkpassport-registry/CrispAztec.json') : import('./zkpassport-registry/ZKPassportRegistry.json'))).default as never)
 
+/** The upgraded ZKPassport registry: a proof cannot be checked with the one `@zkpassport/aztec` bundles. */
+export const registryArtifact = () => artifactOf('ZKPassportRegistry')
+
 class DeployedCrispAztec extends CrispAztec {
   /** `CrispAztec.connect` with the artifact of the deployed build, checked against the instance's class on the node. */
   static async connectDeployed(session: AztecSession, address: string): Promise<DeployedCrispAztec> {
@@ -55,7 +58,7 @@ class DeployedCrispAztec extends CrispAztec {
     const round = await this.getRound(args.e3Id)
     if (!round) throw new Error(`Round ${args.e3Id} is not open on Aztec yet`)
     const { zkpassport_registry } = await this.view<{ zkpassport_registry: Parameters<typeof registerZKPassportRegistry>[2] }>(this.contract.methods.get_config())
-    await registerZKPassportRegistry(this.session.wallet, this.session.node, zkpassport_registry, await artifactOf('ZKPassportRegistry'))
+    await registerZKPassportRegistry(this.session.wallet, this.session.node, zkpassport_registry, await registryArtifact())
 
     const roundId = this.roundIdFor(args.e3Id)
     const slot = BigInt(args.slot)

@@ -2,7 +2,7 @@ import { getAddress, isAddress, type Address, type Hex } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
 import { DEFAULT_HOSTS } from './networkDefaults'
 import { isAztecAddress, mainnetEnvError, mainnetEnvProblems, parseNetwork, type NetworkName } from './networkEnv'
-import { parsePollIds } from './curation'
+import { parsePollIds, parsePollRefs, type PollRef } from './curation'
 
 /*
  * One build serves one network, chosen by `VITE_NETWORK` (`testnet`, the default, or `mainnet`):
@@ -79,21 +79,25 @@ type NetworkConfig = {
   /** The other site, for the link between them. */
   sibling: { label: string; url: string }
   /** Voter-list polls (`CrispSignalMembers`): a testnet pilot, on when the build names its board. Undefined on mainnet, where no page of it exists. */
-  members: MembersConfig | undefined
+  members: PilotConfig | undefined
+  /** Polls with gates (`CrispSignalGated`): a testnet pilot in the same way. */
+  gates: GatesConfig | undefined
 }
 
-export type MembersConfig = {
-  /** Names the `CRISPAztecListProgram`, which names its Aztec contract. */
+/** The board of a testnet pilot, whose polls run on a program of their own. */
+export type PilotConfig = {
+  /** Names its CRISP program, which names its Aztec contract. */
   board: Address
-  /** The CRISP server that serves that program (`PROGRAM_KIND=aztec-list`): one server serves one program. */
+  /** The CRISP server that serves that program (`PROGRAM_KIND=aztec-list` or `aztec-gated`): one server serves one program. */
   crispServerUrl: string
   rpcUrl: string
 }
 
-/** The optional testnet CrispFpc: unset means SponsoredFPC; a set value must be a 32-byte Aztec address. */
-function testnetFeeFpc(value: string | undefined): Hex | undefined {
-  if (!value) return undefined
-  if (!isAztecAddress(value)) throw new Error(`VITE_FEE_FPC_ADDRESS is not a 32-byte Aztec address: ${value}`)
+/** The gates this site can explain to voters and pass, by their Aztec addresses (`lib/gates.ts`). */
+export type GatesConfig = PilotConfig & { idGate: Hex; listGate: Hex }
+
+function aztecAddress(name: string, value: string | undefined): Hex {
+  if (!value || !isAztecAddress(value)) throw new Error(`${name} is not a 32-byte Aztec address: ${value}`)
   return value.toLowerCase() as Hex
 }
 
@@ -110,7 +114,7 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     pinned: undefined,
     crispServerUrl: trimSlashes(env.VITE_CRISP_SERVER_URL || DEFAULT_HOSTS.testnetCrispServer),
     // Optional: a CrispFpc on the Aztec testnet turns on the server's fee tickets (as on mainnet); unset, Aztec's SponsoredFPC pays.
-    feeFpc: testnetFeeFpc(env.VITE_FEE_FPC_ADDRESS),
+    feeFpc: env.VITE_FEE_FPC_ADDRESS ? aztecAddress('VITE_FEE_FPC_ADDRESS', env.VITE_FEE_FPC_ADDRESS) : undefined,
     aztecNodeUrl: trimSlashes(env.VITE_AZTEC_NODE_URL || DEFAULT_HOSTS.testnetAztecNode),
     aztecExplorerUrl: trimSlashes(env.VITE_AZTEC_EXPLORER_URL || 'https://testnet.aztecscan.xyz'),
     zkPassportDomain: env.VITE_ZKPASSPORT_DOMAIN || 'poll-testnet.theinterfold.com',
@@ -135,7 +139,16 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
       ? {
           board: address('VITE_MEMBERS_BOARD_ADDRESS', env.VITE_MEMBERS_BOARD_ADDRESS),
           crispServerUrl: trimSlashes(env.VITE_MEMBERS_CRISP_SERVER_URL || DEFAULT_HOSTS.membersCrispServer),
-          rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.membersRpc,
+          rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.pilotRpc,
+        }
+      : undefined,
+    gates: env.VITE_GATES_BOARD_ADDRESS
+      ? {
+          board: address('VITE_GATES_BOARD_ADDRESS', env.VITE_GATES_BOARD_ADDRESS),
+          crispServerUrl: trimSlashes(env.VITE_GATES_CRISP_SERVER_URL || DEFAULT_HOSTS.gatesCrispServer),
+          rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.pilotRpc,
+          idGate: aztecAddress('VITE_ID_GATE_ADDRESS', env.VITE_ID_GATE_ADDRESS),
+          listGate: aztecAddress('VITE_LIST_GATE_ADDRESS', env.VITE_LIST_GATE_ADDRESS),
         }
       : undefined,
   }
@@ -185,6 +198,7 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
     faucet: undefined,
     sibling: { label: 'Try the testnet', url: 'https://poll-testnet.theinterfold.com' },
     members: undefined,
+    gates: undefined,
   }
 }
 
@@ -214,16 +228,20 @@ export const PARAM_SET = NETWORK.paramSet
 export const COMMITTEE_SIZES = NETWORK.committeeSizes
 export const SIBLING_SITE = NETWORK.sibling
 export const MEMBERS = NETWORK.members
+export const GATES = NETWORK.gates
 
 /** IPFS reads go through this gateway (the same on both networks: polls' metadata is pinned the same way). */
 export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway).replace(/\/?$/, '/')
 export const WALLETCONNECT_PROJECT_ID: string | undefined = env.VITE_WALLETCONNECT_PROJECT_ID || undefined
 
 /** The landing page's polls, in order, and the polls this site does not show (`src/curation.ts`). */
-export const FEATURED_POLL_IDS: readonly bigint[] = parsePollIds('VITE_FEATURED_POLLS', env.VITE_FEATURED_POLLS)
 const hiddenPollIds = new Set(parsePollIds('VITE_HIDDEN_POLLS', env.VITE_HIDDEN_POLLS).map(String))
 export const isHiddenPoll = (id: bigint) => hiddenPollIds.has(id.toString())
-export const isFeaturedPoll = (id: bigint) => !isHiddenPoll(id) && FEATURED_POLL_IDS.includes(id)
+/** Without the hidden ones, and those of a pilot this build does not have. */
+export const FEATURED_POLLS: readonly PollRef[] = parsePollRefs('VITE_FEATURED_POLLS', env.VITE_FEATURED_POLLS).filter(
+  ({ path, id }) => (path === 'poll' ? !isHiddenPoll(id) : (path === 'list' ? MEMBERS : GATES) !== undefined),
+)
+export const isFeaturedPoll = (id: bigint) => FEATURED_POLLS.some((poll) => poll.path === 'poll' && poll.id === id)
 
 /** The config id a request of this parameter set and committee size must expect; throws for a combination Interfold has no id for. */
 export function cryptoConfigId(paramSet: number, committeeSize: number): Hex {

@@ -9,6 +9,7 @@ import { exportSecrets, restoreBackup } from '../lib/backup'
 import { describeRestore, pollName, pollNumbers, type RestoreNotice } from '../lib/restoreSummary'
 import { ballotBlocker, type BallotBlocker } from '../lib/circuits'
 import { ciphertexts } from '../lib/ciphertexts'
+import { download } from '../lib/download'
 import { errorMessage, formatDate, OPTION_COLORS } from '../lib/format'
 import type { Phase } from '../lib/phase'
 import { loadPolls, type Poll } from '../lib/polls'
@@ -28,7 +29,7 @@ const PROOF_STAGE_LABEL: Record<ProofStage, string> = {
 const STEPS: Record<InputKind, { step: VoteStep; label: string }[]> = {
   vote: [
     { step: 'connecting', label: 'Connect to Aztec' },
-    { step: 'encrypting', label: 'Encrypt to the committee key and sign' },
+    { step: 'encrypting', label: 'Encrypt the ballot and sign it' },
     { step: 'proving', label: 'Prove the ballot in your browser' },
     { step: 'pass', label: 'Prove you are a registered voter, anonymously' },
     { step: 'staging', label: 'Have the CRISP server store it' },
@@ -80,15 +81,6 @@ function RegistrationTxs({ poll, index }: { poll: Poll; index: number }) {
       Aztec tx <ExplorerLink chain="aztec" kind="tx" id={aztecTx} />
     </span>
   )
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(url)
 }
 
 const registration = (registered: boolean | undefined) => (registered === undefined ? 'could not be checked' : registered ? 'is registered in this poll' : 'is not registered in this poll')

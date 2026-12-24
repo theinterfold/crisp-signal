@@ -1,6 +1,6 @@
 import { parseAbi } from 'viem'
 
-export { crispSignalAztecAbi, crispSignalMembersAbi } from './contracts.generated'
+export { crispSignalAztecAbi, crispSignalGatedAbi, crispSignalMembersAbi } from './contracts.generated'
 
 export const interfoldAbi = parseAbi([
   'function processE3Failure(uint256 e3Id)',
@@ -22,7 +22,7 @@ export const ciphernodeRegistryAbi = parseAbi([
   'function sortitionSubmissionWindow() view returns (uint256)',
 ])
 
-/** The part of `CRISPAztecProgram` (and its `CRISPRemoteProgram` base) the app reads. `CRISPAztecListProgram` has the same, but for the scopes. */
+/** The part of `CRISPAztecProgram` (and its `CRISPRemoteProgram` base) the app reads. `CRISPAztecListProgram` has the same, but for the scopes, and `CRISPAztecGatedProgram` has all of it. */
 export const crispAztecProgramAbi = parseAbi([
   'function interfold() view returns (address)',
   'function l2Program() view returns (bytes32)',
