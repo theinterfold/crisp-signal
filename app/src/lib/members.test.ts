@@ -20,7 +20,7 @@ describe('the voter tree', () => {
   it('has the root ballots are proven against', async () => {
     const cid = await serve(members)
     await expect(loadVoterList(cid, ROOT)).resolves.toMatchObject({ members })
-  })
+  }, 60_000) // the first test loads the SDK
 
   it('refuses a list that is not the one the poll commits to', async () => {
     const cid = await serve(members.slice(0, 2))
