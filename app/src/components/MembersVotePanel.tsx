@@ -35,7 +35,7 @@ function ListBallot({ poll, list, phase, options, wallet, labelsProblem }: { pol
   if (accepting && !list.members.some((member) => member.toLowerCase() === wallet.toLowerCase()))
     return (
       <Notice tone="warning">
-        {shortAddress(wallet)} is not on this poll's voter list, so it cannot vote. If you run or stake in a Session node, connect the wallet you did that with.
+        {shortAddress(wallet)} is not on this poll's voter list, so it cannot vote. If another wallet of yours is, connect that one.
       </Notice>
     )
   return <PilotBallot poll={poll} phase={phase} options={options} labelsProblem={labelsProblem} slot={wallet} voters={list.members} voter={voter} texts={TEXTS} />

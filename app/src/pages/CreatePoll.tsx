@@ -10,7 +10,7 @@ import { Notice } from '../components/PollBits'
 import { ciphernodeRegistryAbi, crispAztecProgramAbi, crispSignalAztecAbi, crispSignalGatedAbi, crispSignalMembersAbi, erc20Abi, faucetAbi, interfoldAbi } from '../lib/abi'
 import { errorMessage, formatDuration, OPTION_COLORS } from '../lib/format'
 import { DurationInput } from '../components/DurationInput'
-import { SessionGate } from '../components/SessionGate'
+import { CustomList, SessionGate } from '../components/SessionGate'
 import { loadDeployment, loadPassportSdk } from '../lib/aztec'
 import { gatesConfig, idAndListGates } from '../lib/gates'
 import { uploadMetadata, uploadVoterList } from '../lib/ipfs'
@@ -59,9 +59,9 @@ const AUDIENCES: { value: Audience; label: string; offered: boolean; hint?: stri
   { value: 'documents', label: 'People with an ID', offered: true },
   {
     value: 'list',
-    label: 'Session community',
+    label: 'Voter list',
     offered: MEMBERS !== undefined,
-    hint: 'Pilot. Each listed Ethereum address gets one vote, signed with its wallet and cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.',
+    hint: 'Pilot. Each Ethereum address on the list gets one vote, signed with its wallet and cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.',
   },
   {
     value: 'both',
@@ -71,6 +71,11 @@ const AUDIENCES: { value: Audience; label: string; offered: boolean; hint?: stri
   },
 ]
 const OFFERED = AUDIENCES.filter((a) => a.offered)
+
+/** Where the addresses of a voter list come from: Session's node operators and stakers, or whatever the creator pastes. */
+type ListSource = 'session' | 'custom'
+/** No group of Session's: only the pasted addresses. */
+const NO_GROUPS: Gate = { operators: false, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' }
 
 /** A voter list as published: what the boards keep of it, and its voter tree. */
 type PublishedList = { cid: string; list: VoterList }
@@ -205,8 +210,13 @@ export function CreatePollPage() {
   const usesList = audience !== 'documents'
   const usesId = audience !== 'list'
   const [gate, setGate] = useState<Gate>({ operators: true, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' })
+  const [listSource, setListSource] = useState<ListSource>('session')
+  const [customList, setCustomList] = useState('')
   const sessionNodes = useSessionNodes(usesList)
-  const voters = useMemo(() => (sessionNodes.data ? votersOf(sessionNodes.data, gate) : undefined), [sessionNodes.data, gate])
+  const voters = useMemo(
+    () => (sessionNodes.data ? votersOf(sessionNodes.data, listSource === 'session' ? gate : { ...NO_GROUPS, extra: customList }) : undefined),
+    [sessionNodes.data, listSource, gate, customList],
+  )
   // A list this page has already published, so a retry of a failed step does not publish it again.
   const [published, setPublished] = useState<PublishedList>()
 
@@ -249,7 +259,7 @@ export function CreatePollPage() {
     if (sessionNodes.error) problems.push(`Could not load the Session nodes: ${errorMessage(sessionNodes.error)}`)
     if (voters) {
       problems.push(...voters.problems)
-      if (voters.members.length === 0) problems.push('Nobody can vote yet: choose a group or add an address.')
+      if (voters.members.length === 0) problems.push(listSource === 'session' ? 'Nobody can vote yet: choose a group or add an address.' : 'Nobody can vote yet: add an address.')
       if (voters.members.length > MAX_LIST_SIZE) problems.push(`A list holds up to ${MAX_LIST_SIZE.toLocaleString('en')} addresses.`)
     }
   }
@@ -477,7 +487,26 @@ export function CreatePollPage() {
                 {hint && <span className="hint">{hint}</span>}
               </div>
             )}
-            {usesList && <SessionGate gate={gate} onChange={setGate} voters={voters} />}
+            {usesList && (
+              <>
+                <div className="field">
+                  <span className="label">Who is on the list</span>
+                  <div className="segmented">
+                    {(
+                      [
+                        ['session', 'Session community'],
+                        ['custom', 'Custom list'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button type="button" key={value} className={listSource === value ? 'active' : ''} aria-pressed={listSource === value} onClick={() => setListSource(value)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {listSource === 'session' ? <SessionGate gate={gate} onChange={setGate} voters={voters} /> : <CustomList value={customList} onChange={setCustomList} voters={voters} />}
+              </>
+            )}
             {usesId && (
               <>
                 <div className="field">

@@ -3,7 +3,20 @@ import type { Gate, Voters } from '../lib/sessionNodes'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-/** Picks who can vote in a voter-list poll: Session node operators, their stakers, extra addresses, or a mix. */
+/** Any addresses the creator pastes. */
+export function CustomList({ value, onChange, voters }: { value: string; onChange: (value: string) => void; voters?: Voters }) {
+  return (
+    <div className="field">
+      <label htmlFor="custom-list">Ethereum addresses</label>
+      <textarea id="custom-list" className="textarea mono" value={value} onChange={(e) => onChange(e.target.value)} placeholder={'0x…\n0x…'} spellCheck={false} />
+      <span className="hint">
+        One vote each; duplicates count once. {voters && `${plural(voters.members.length, 'voter', 'voters')} of ${MAX_LIST_SIZE.toLocaleString('en')} at most. `}The list is public on IPFS and cannot change once the poll is created.
+      </span>
+    </div>
+  )
+}
+
+/** Picks who can vote from the Session community: node operators, their stakers, extra addresses, or a mix. */
 export function SessionGate({ gate, onChange, voters }: { gate: Gate; onChange: (gate: Gate) => void; voters?: Voters }) {
   const set = (change: Partial<Gate>) => onChange({ ...gate, ...change })
   return (

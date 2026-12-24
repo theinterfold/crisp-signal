@@ -194,7 +194,7 @@ After changing the contracts, regenerate the app's ABI from `contracts/out` into
 Aztec like the others, on a program of their own (`CRISPAztecListProgram`, `CrispAztecList`). Nobody registers: a voter signs the
 encrypted ballot with the listed wallet, and the browser casts it on Aztec.
 
-- **The creator picks the voters**: Session node operators (all, or those running at least N nodes), people who stake in a
+- **The creator picks the voters**: any addresses ("Custom list"), or the Session community: node operators (all, or those running at least N nodes), people who stake in a
   node without running one (optionally above a minimum stake), only the people of chosen nodes, extra addresses, or a mix. Each
   address gets one vote, whatever the groups it is in.
 - **The poll page says who is on a list by itself.** The nodes, operators and stakers are read from Session's contract on

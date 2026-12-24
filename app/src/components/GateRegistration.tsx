@@ -119,7 +119,7 @@ export function GateRegistration({ poll, title, onRegistered }: { poll: GatedPol
   if (listGate && list.error) return <Notice tone="error">The voter list could not be loaded and checked, so you cannot register: {errorMessage(list.error)}</Notice>
   if (listGate && !list.data) return <p className="muted">Checking the voter list…</p>
   if (listGate && !listed && status === 'idle')
-    return <Notice tone="warning">{shortAddress(wallet!)} is not on this poll's voter list, so it cannot vote. If you run or stake in a Session node, connect the wallet you did that with.</Notice>
+    return <Notice tone="warning">{shortAddress(wallet!)} is not on this poll's voter list, so it cannot vote. If another wallet of yours is, connect that one.</Notice>
 
   const busy = status !== 'idle'
   const opened = poll.aztec?.opened ?? false
