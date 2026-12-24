@@ -17,7 +17,7 @@ import { uploadMetadata, uploadVoterList } from '../lib/ipfs'
 import { censusOf, membersConfig, type VoterList } from '../lib/members'
 import { MAX_OPTIONS, type PollMetadata } from '../lib/metadata'
 import { loadPilotDeployment, pilotClient, type PilotPath } from '../lib/pilot'
-import { useSessionNodes, votersOf, type Gate } from '../lib/sessionNodes'
+import { useSessionNodes, votersOf, type Gate, type Voters } from '../lib/sessionNodes'
 import { NationalityMode, useBoardAllowsMockDocuments } from '../lib/polls'
 import { publicClient } from '../lib/chain'
 import { MAX_LIST_SIZE } from '../lib/voterList'
@@ -61,7 +61,7 @@ const AUDIENCES: { value: Audience; label: string; offered: boolean; hint?: stri
     value: 'list',
     label: 'Voter list',
     offered: MEMBERS !== undefined,
-    hint: 'Pilot. Each Ethereum address on the list gets one vote, signed with its wallet and cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.',
+    hint: 'Pilot. Each Ethereum address on the list votes with a signature of its wallet, and the ballot is cast on Aztec. Choices are secret, but anyone can see which addresses have a ballot. Contract wallets, such as a Safe, cannot vote.',
   },
   {
     value: 'both',
@@ -75,7 +75,7 @@ const OFFERED = AUDIENCES.filter((a) => a.offered)
 /** Where the addresses of a voter list come from: Session's node operators and stakers, or whatever the creator pastes. */
 type ListSource = 'session' | 'custom'
 /** No group of Session's: only the pasted addresses. */
-const NO_GROUPS: Gate = { operators: false, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' }
+const NO_GROUPS: Gate = { operators: false, minNodes: 1, perNode: false, contributors: false, minStake: 0, nodes: '', extra: '' }
 
 /** A voter list as published: what the boards keep of it, and its voter tree. */
 type PublishedList = { cid: string; list: VoterList }
@@ -209,13 +209,13 @@ export function CreatePollPage() {
   const [audience, setAudience] = useState<Audience>('documents')
   const usesList = audience !== 'documents'
   const usesId = audience !== 'list'
-  const [gate, setGate] = useState<Gate>({ operators: true, minNodes: 1, contributors: false, minStake: 0, nodes: '', extra: '' })
+  const [gate, setGate] = useState<Gate>({ operators: true, minNodes: 1, perNode: false, contributors: false, minStake: 0, nodes: '', extra: '' })
   const [listSource, setListSource] = useState<ListSource>('session')
   const [customList, setCustomList] = useState('')
   const sessionNodes = useSessionNodes(usesList)
   const voters = useMemo(
-    () => (sessionNodes.data ? votersOf(sessionNodes.data, listSource === 'session' ? gate : { ...NO_GROUPS, extra: customList }) : undefined),
-    [sessionNodes.data, listSource, gate, customList],
+    () => (sessionNodes.data ? votersOf(sessionNodes.data, listSource === 'session' ? { ...gate, perNode: gate.perNode && !usesId } : { ...NO_GROUPS, extra: customList }) : undefined),
+    [sessionNodes.data, listSource, gate, customList, usesId],
   )
   // A list this page has already published, so a retry of a failed step does not publish it again.
   const [published, setPublished] = useState<PublishedList>()
@@ -302,10 +302,10 @@ export function CreatePollPage() {
     }
   }
 
-  async function publishVoters(addresses: Address[]): Promise<PublishedList> {
-    if (published?.list.members.join() === addresses.join()) return published
+  async function publishVoters({ members: addresses, votes }: Voters): Promise<PublishedList> {
+    if (published?.list.members.join() === addresses.join() && published.list.votes?.join() === votes?.join()) return published
     setStep('listing')
-    const publication = { list: await censusOf(addresses), cid: await uploadVoterList(addresses) }
+    const publication = { list: await censusOf({ addresses, votes }), cid: await uploadVoterList({ addresses, votes }) }
     setPublished(publication)
     return publication
   }
@@ -349,7 +349,7 @@ export function CreatePollPage() {
         nationalityCommitment = await (await loadPassportSdk()).nationalityCommitment(nationalityMode, ruleCountries)
       }
 
-      const voterList = voters && usesList ? await publishVoters(voters.members) : undefined
+      const voterList = voters && usesList ? await publishVoters(voters) : undefined
 
       // Quote the exact window the transaction will request, then allow a little drift.
       const window = inputWindow(startDelay, duration)
@@ -504,7 +504,7 @@ export function CreatePollPage() {
                     ))}
                   </div>
                 </div>
-                {listSource === 'session' ? <SessionGate gate={gate} onChange={setGate} voters={voters} /> : <CustomList value={customList} onChange={setCustomList} voters={voters} />}
+                {listSource === 'session' ? <SessionGate gate={gate} onChange={setGate} voters={voters} onePerPerson={usesId} /> : <CustomList value={customList} onChange={setCustomList} voters={voters} />}
               </>
             )}
             {usesId && (

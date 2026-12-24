@@ -6,9 +6,11 @@ import { crispSignalMembersAbi } from './abi'
 import { loadSdk } from './aztec'
 import { fetchVoterList } from './ipfs'
 import { loadPilotPoll, pilotClient, type PilotPoll } from './pilot'
+import type { VoterVotes } from './voterList'
 
 /*
- * Voter-list polls, a testnet pilot: a poll of `CrispSignalMembers` takes one ballot from each address of a fixed list. The root of the
+ * Voter-list polls, a testnet pilot: a poll of `CrispSignalMembers` takes one ballot from each address of a fixed list, worth one
+ * vote or as many as the list says. The root of the
  * voter tree goes with the request from Ethereum to the Aztec contract, which checks every ballot against it; the board holds the IPFS
  * CID of the addresses. Voters do not register: they cast on Aztec with a signature of their own wallet. The choice is encrypted as in
  * every other poll, but which address a ballot belongs to is public.
@@ -20,12 +22,19 @@ export function membersConfig(): PilotConfig {
 }
 
 /** The poll's voters, checked against the root on Ethereum, and their leaves in the voter tree. */
-export type VoterList = Census & { members: Address[] }
+export type VoterList = Census & {
+  members: Address[]
+  /** How many votes each member has; one each when absent. */
+  votes?: number[]
+}
 
-/** The voter tree ballots are proven against: one leaf per address with one vote, in the order of the published list. */
-export async function censusOf(members: Address[]): Promise<VoterList> {
+export const votesOf = ({ members, votes }: Pick<VoterList, 'members' | 'votes'>, voter: Address) =>
+  votes?.[members.findIndex((member) => member.toLowerCase() === voter.toLowerCase())] ?? 1
+
+/** The voter tree ballots are proven against: one leaf per address with its votes, in the order of the published list. */
+export async function censusOf({ addresses: members, votes }: VoterVotes): Promise<VoterList> {
   const { censusFromList } = await loadSdk()
-  return { members, ...censusFromList(members) }
+  return { members, votes, ...censusFromList(members, votes?.map(BigInt)) }
 }
 
 /** Reads a voter list from IPFS and refuses it unless it is the one the root on Ethereum commits to. */

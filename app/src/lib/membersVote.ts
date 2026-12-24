@@ -1,9 +1,9 @@
-import type { Census, CrispAztecList, TypedDataSigner } from '@crisp-e3/aztec'
+import type { CrispAztecList, TypedDataSigner } from '@crisp-e3/aztec'
 import { hashTypedData, recoverAddress, type Address, type Hex, type TypedDataDefinition } from 'viem'
 import { getSession, loadSdk } from './aztec'
 import type { Voter } from './castInput'
 import { ensureCircuits } from './circuits'
-import { membersConfig } from './members'
+import { membersConfig, votesOf, type VoterList } from './members'
 import { loadPilotDeployment } from './pilot'
 
 /*
@@ -37,7 +37,7 @@ export const signerFor =
   }
 
 /** `list`: the voter list, already checked against the board's root. */
-export function listVoter(e3Id: bigint, list: Census, wallet: Address, sign: TypedDataSigner): Voter {
+export function listVoter(e3Id: bigint, list: VoterList, wallet: Address, sign: TypedDataSigner): Voter {
   const signer = signerFor(wallet, sign) as TypedDataSigner
   return {
     config: membersConfig(),
@@ -52,6 +52,7 @@ export function listVoter(e3Id: bigint, list: Census, wallet: Address, sign: Typ
       if ((await client.getCensusRoot(e3Id)) !== list.root) throw new Error("The voter tree of this round on Aztec is not the poll's, so ballots are not made for it.")
       return list
     },
+    votes: (slot) => votesOf(list, slot),
     signBallot: signer,
     stagingSigner: { signTypedData: signer },
     counterKey: `crisp-signal:members-staging:${e3Id}:${wallet.toLowerCase()}`,

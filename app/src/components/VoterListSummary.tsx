@@ -12,12 +12,15 @@ export function VoterListSummary({ creator, list: ref }: { creator: PilotPoll['c
   if (!list)
     return listError ? <Notice tone="error">The voter list could not be loaded and checked: {errorMessage(listError)}</Notice> : <p className="muted small">Checking the voter list…</p>
   const groups = snapshot && groupVoters(snapshot, list.members)
+  const { votes } = list
+  // One vote per node is Session's own count. Any vote beyond that is the creator's word.
+  const favoured = votes && groups ? list.members.filter((member, i) => votes[i] > Math.max(1, groups.nodes(member))) : []
   const labels = { operator: 'Node operator', contributor: 'Staking contributor', other: 'Added by the creator' }
   return (
     <div className="stack" style={{ gap: 12 }}>
       <div className="chips">
         <span className="chip">
-          {list.members.length} {list.members.length === 1 ? 'address' : 'addresses'}, one vote each
+          {list.members.length} {list.members.length === 1 ? 'address' : 'addresses'}, {votes ? `${votes.reduce((sum, n) => sum + n, 0).toLocaleString('en')} votes in all` : 'one vote each'}
         </span>
         {groups && groups.operators > 0 && (
           <span className="chip">
@@ -41,6 +44,14 @@ export function VoterListSummary({ creator, list: ref }: { creator: PilotPoll['c
           at Arbitrum block {snapshot.block}. Later changes to the nodes are not reflected.
         </p>
       )}
+      {votes && (
+        <Notice tone="warning">Some addresses have more than one vote. Only the total is published, but with few voters it can show how those with the most votes voted.</Notice>
+      )}
+      {favoured.length > 0 && (
+        <Notice tone="warning">
+          {favoured.length === 1 ? '1 address has' : `${favoured.length} addresses have`} more votes than the Session nodes they run. The poll's creator chose that.
+        </Notice>
+      )}
       {groups && groups.others > 0 && (
         <Notice>
           <ExplorerLink chain="l1" kind="address" id={creator} label={shortAddress(creator)} /> added {groups.others === list.members.length ? 'every address' : `${groups.others} of the addresses`}. This
@@ -50,10 +61,11 @@ export function VoterListSummary({ creator, list: ref }: { creator: PilotPoll['c
       <details className="fold plain">
         <summary>Show the addresses</summary>
         <div className="mono small" style={{ maxHeight: 260, overflow: 'auto', marginTop: 10 }}>
-          {list.members.map((member) => (
+          {list.members.map((member, i) => (
             <div key={member}>
               {member}
               {groups && <span className="muted"> {labels[groups.of(member)]}</span>}
+              {votes && <span className="muted"> · {votes[i] === 1 ? '1 vote' : `${votes[i].toLocaleString('en')} votes`}</span>}
             </div>
           ))}
         </div>

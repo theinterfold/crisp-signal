@@ -196,7 +196,9 @@ encrypted ballot with the listed wallet, and the browser casts it on Aztec.
 
 - **The creator picks the voters**: any addresses ("Custom list"), or the Session community: node operators (all, or those running at least N nodes), people who stake in a
   node without running one (optionally above a minimum stake), only the people of chosen nodes, extra addresses, or a mix. Each
-  address gets one vote, whatever the groups it is in.
+  address gets one vote, whatever the groups it is in, unless the creator gives operators **one vote per node**. The list then says how
+  many votes each address has, the root covers it, and the poll page checks it against Session's contract. The total stays the only
+  thing published, but few and unequal weights can show how a large operator voted. A poll that also asks for an ID has one vote per person.
 - **The poll page says who is on a list by itself.** The nodes, operators and stakers are read from Session's contract on
   Arbitrum at one block and shipped with the app (`app/src/data/sessionNodes.json`). Anything else on a
   list is shown as added by the creator.

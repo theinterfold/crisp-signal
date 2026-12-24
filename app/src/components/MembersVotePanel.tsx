@@ -5,7 +5,7 @@ import { CHAIN } from '../config'
 import { ciphertexts } from '../lib/ciphertexts'
 import { ballotBlocker } from '../lib/circuits'
 import { errorMessage, shortAddress } from '../lib/format'
-import { useVoterList, type MembersPoll, type VoterList } from '../lib/members'
+import { useVoterList, votesOf, type MembersPoll, type VoterList } from '../lib/members'
 import { listVoter, warmUpListVoting } from '../lib/membersVote'
 import type { Phase } from '../lib/phase'
 import { ConnectButton } from './ConnectButton'
@@ -38,7 +38,9 @@ function ListBallot({ poll, list, phase, options, wallet, labelsProblem }: { pol
         {shortAddress(wallet)} is not on this poll's voter list, so it cannot vote. If another wallet of yours is, connect that one.
       </Notice>
     )
-  return <PilotBallot poll={poll} phase={phase} options={options} labelsProblem={labelsProblem} slot={wallet} voters={list.members} voter={voter} texts={TEXTS} />
+  const votes = votesOf(list, wallet)
+  const texts = votes > 1 ? { ...TEXTS, eligible: `On the voter list with ${votes.toLocaleString('en')} votes, all for the option you pick` } : TEXTS
+  return <PilotBallot poll={poll} phase={phase} options={options} labelsProblem={labelsProblem} slot={wallet} voters={list.members} voter={voter} texts={texts} />
 }
 
 export function MembersVotePanel({ poll, phase, options, labelsProblem }: { poll: MembersPoll; phase: Phase; options: string[]; labelsProblem?: string }) {

@@ -25,6 +25,8 @@ export type Voter = {
   cast: (session: AztecSession, args: CastArguments) => Promise<SentTx>
   /** Who can vote now, checked against the contract. */
   census: () => Promise<Census>
+  /** How many votes a slot has. */
+  votes: (slot: Address) => number
   /** Signs the ballot with the key of the voter's own slot. */
   signBallot: TypedDataSigner
   /** Signs the request to store a ciphertext, with the same key. */
@@ -32,9 +34,6 @@ export type Voter = {
   /** Where the next staging-pass counter is kept. The server takes each once; a spent one only costs another proof. */
   counterKey: string
 }
-
-/** Both pilots give a voter one vote. */
-const CREDITS = 1n
 
 /** The bytes this browser staged for one slot, for `resolveSlotHead`. */
 const cacheOf = (slot: Address): CiphertextStore => ({
@@ -110,6 +109,7 @@ export async function castInput({
   if (!aztecKey || BigInt(aztecKey) !== BigInt(committeeKeyCommitment)) throw new Error('The committee key on Aztec is not the one Interfold published for this poll.')
 
   const { stagingSigner } = voter
+  const votes = voter.votes(slot)
   const inputs = { client, e3Id, slot, cache: cacheOf(slot), serverUrl: crispServerUrl }
   let lastSeen = 0
   const { txHash, args } = await retryLostRace(
@@ -124,7 +124,7 @@ export async function castInput({
           l1ChainId: CHAIN.id,
           e3Id,
           slot,
-          credits: CREDITS,
+          credits: BigInt(votes),
           numOptions: poll.numOptions,
           census,
           committeePublicKey,
@@ -135,7 +135,7 @@ export async function castInput({
             option === undefined
               ? undefined
               : {
-                  vote: Array.from({ length: poll.numOptions }, (_, i) => (i === option ? 1 : 0)),
+                  vote: Array.from({ length: poll.numOptions }, (_, i) => (i === option ? votes : 0)),
                   sign: (typedData) => (onStep('signing'), voter.signBallot(typedData)),
                 },
           staging: {
