@@ -16,7 +16,7 @@ const TEXTS: BallotTexts = {
   eligible: 'On the voter list',
   steps: {
     connecting: 'Connect to Aztec',
-    encrypting: 'Encrypt to the committee key',
+    encrypting: 'Encrypt the ballot',
     signing: 'Sign the encrypted ballot in your wallet',
     proving: 'Prove it in your browser',
     staging: 'Sign the request to store it, and store it',

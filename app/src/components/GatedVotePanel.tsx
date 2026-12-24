@@ -19,7 +19,7 @@ const TEXTS: BallotTexts = {
   eligible: 'Registered',
   steps: {
     connecting: 'Connect to Aztec',
-    encrypting: 'Encrypt to the committee key and sign',
+    encrypting: 'Encrypt the ballot and sign it',
     proving: 'Prove it in your browser',
     staging: 'Have the CRISP server store it',
     sending: 'Send it to Aztec (about a minute, keep this tab open)',

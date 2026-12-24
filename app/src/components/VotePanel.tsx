@@ -29,7 +29,7 @@ const PROOF_STAGE_LABEL: Record<ProofStage, string> = {
 const STEPS: Record<InputKind, { step: VoteStep; label: string }[]> = {
   vote: [
     { step: 'connecting', label: 'Connect to Aztec' },
-    { step: 'encrypting', label: 'Encrypt to the committee key and sign' },
+    { step: 'encrypting', label: 'Encrypt the ballot and sign it' },
     { step: 'proving', label: 'Prove the ballot in your browser' },
     { step: 'pass', label: 'Prove you are a registered voter, anonymously' },
     { step: 'staging', label: 'Have the CRISP server store it' },
