@@ -23,12 +23,12 @@ describe('parsePollIds', () => {
 describe('parsePollRef', () => {
   const HERE = 'poll.theinterfold.com'
   const SIBLING = 'poll-testnet.theinterfold.com'
-  const parsePollRef = (input: string, host: string, hasMembers = false) => parse(input, host, SIBLING, hasMembers)
+  const parsePollRef = (input: string, host: string, pilots: string[] = []) => parse(input, host, SIBLING, pilots)
   it('reads a number, #number or a link to this site as a poll here', () => {
-    expect(parsePollRef('12', HERE)).toEqual({ id: 12n })
-    expect(parsePollRef(' #12 ', HERE)).toEqual({ id: 12n })
-    expect(parsePollRef('https://poll.theinterfold.com/poll/12', HERE)).toEqual({ id: 12n })
-    expect(parsePollRef('poll.theinterfold.com/poll/12/?x=1', HERE)).toEqual({ id: 12n })
+    expect(parsePollRef('12', HERE)).toEqual({ id: 12n, path: 'poll' })
+    expect(parsePollRef(' #12 ', HERE)).toEqual({ id: 12n, path: 'poll' })
+    expect(parsePollRef('https://poll.theinterfold.com/poll/12', HERE)).toEqual({ id: 12n, path: 'poll' })
+    expect(parsePollRef('poll.theinterfold.com/poll/12/?x=1', HERE)).toEqual({ id: 12n, path: 'poll' })
   })
   it('keeps a link to another site, which names another board', () => {
     expect(parsePollRef('https://poll-testnet.theinterfold.com/poll/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/poll/12' })
@@ -41,14 +41,16 @@ describe('parsePollRef', () => {
     expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra', HERE)).toBeUndefined()
     expect(parsePollRef('javascript:alert(1)//poll/12', HERE)).toBeUndefined()
   })
-  it('tells a voter-list poll from the poll with the same number', () => {
-    expect(parsePollRef('https://poll.theinterfold.com/list/12', HERE, true)).toEqual({ id: 12n, members: true })
-    expect(parsePollRef('https://evil.example/list/12', HERE, true)).toBeUndefined()
+  it('tells the polls of the pilots from the poll with the same number', () => {
+    expect(parsePollRef('https://poll.theinterfold.com/list/12', HERE, ['list', 'gated'])).toEqual({ id: 12n, path: 'list' })
+    expect(parsePollRef('https://poll.theinterfold.com/gated/12', HERE, ['list', 'gated'])).toEqual({ id: 12n, path: 'gated' })
+    expect(parsePollRef('https://evil.example/list/12', HERE, ['list'])).toBeUndefined()
   })
-  it('opens a voter-list poll only on the site that has such polls', () => {
+  it('opens a poll of a pilot only on the site that has such polls', () => {
     expect(parsePollRef('https://poll.theinterfold.com/list/12', HERE)).toBeUndefined()
     expect(parsePollRef('https://poll-testnet.theinterfold.com/list/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/list/12' })
-    expect(parsePollRef('https://poll-testnet.theinterfold.com/list/12', HERE, true)).toBeUndefined()
+    expect(parsePollRef('https://poll-testnet.theinterfold.com/list/12', HERE, ['list'])).toBeUndefined()
+    expect(parsePollRef('https://poll.theinterfold.com/gated/12', HERE, ['list'])).toBeUndefined()
   })
   it('refuses links to any other host, and plain http to the sibling', () => {
     expect(parsePollRef('https://evil.example/poll/1', HERE)).toBeUndefined()

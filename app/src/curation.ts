@@ -30,21 +30,21 @@ export function curationProblems(env: Record<string, string | undefined>): strin
 /**
  * Where what someone pastes to open a poll leads: a bare `12` or `#12` is poll 12 here; a link ending in `/poll/12` is poll 12 here
  * when its host is `host` (this site), or that link when its host is `siblingHost` (the other network's site, whose board has its own
- * ids). `/list/12` is voter-list poll 12, which has a board, and so ids, of its own, on only one of the two sites: this one if `hasMembers`. A link to any other host is not a poll link: the box must not send voters to a site they pasted by mistake or were given.
+ * ids). `/list/12` and `/gated/12` are polls of the testnet pilots, which have boards, and so ids, of their own, on only one of the two sites: this one for those in `pilots`. A link to any other host is not a poll link: the box must not send voters to a site they pasted by mistake or were given.
  */
-export function parsePollRef(input: string, host: string, siblingHost: string, hasMembers: boolean): { id: bigint; members?: true } | { url: string } | undefined {
+export function parsePollRef(input: string, host: string, siblingHost: string, pilots: readonly string[]): { id: bigint; path: string } | { url: string } | undefined {
   const text = input.trim()
   const bare = /^#?(\d+)$/.exec(text)
-  if (bare) return { id: BigInt(bare[1]) }
+  if (bare) return { id: BigInt(bare[1]), path: 'poll' }
   let url: URL
   try {
     url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
   } catch {
     return undefined
   }
-  const path = /^\/(poll|list)\/(\d+)\/?$/.exec(url.pathname)
+  const path = /^\/(poll|list|gated)\/(\d+)\/?$/.exec(url.pathname)
   if (!path || (url.protocol !== 'https:' && url.protocol !== 'http:')) return undefined
-  if (path[1] === 'list' && (url.host === host) !== hasMembers) return undefined
-  if (url.host === host) return path[1] === 'list' ? { id: BigInt(path[2]), members: true } : { id: BigInt(path[2]) }
+  if (path[1] !== 'poll' && (url.host === host) !== pilots.includes(path[1])) return undefined
+  if (url.host === host) return { id: BigInt(path[2]), path: path[1] }
   return url.host === siblingHost && url.protocol === 'https:' ? { url: url.href } : undefined
 }
