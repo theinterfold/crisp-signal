@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {CrispSignalMembers} from "../src/CrispSignalMembers.sol";
 import {IInterfold} from "../src/interfaces/IInterfold.sol";
+import {Interfold, Usd} from "./CrispSignalAztecRecovery.t.sol";
 import {MockFeeToken, MockInterfold} from "./mocks/MockInterfold.sol";
 
 contract CrispSignalMembersTest is Test {
@@ -75,6 +76,36 @@ contract CrispSignalMembersTest is Test {
         assertEq(board.claimRefund(pollId), 40e6);
         assertEq(token.balanceOf(creator), 940e6);
         assertEq(token.balanceOf(address(board)), 0);
+    }
+
+    /// Interfold pays the requester directly when a round completes with no active committee node.
+    function test_recoverDirectPayment_returnsItToTheCreatorOnce() public {
+        Interfold paying = new Interfold();
+        Usd usd = paying.TOKEN();
+        CrispSignalMembers payingBoard = new CrispSignalMembers(IInterfold(address(paying)), address(paying));
+        usd.mint(creator, 100e18);
+        vm.startPrank(creator);
+        usd.approve(address(payingBoard), type(uint256).max);
+        (uint256 pollId, uint256 e3Id) = payingBoard.createPoll(_request(7));
+
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.PollNotComplete.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        paying.completeNormally(e3Id);
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.CommitteeNotEmpty.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        vm.stopPrank();
+
+        paying.completeWithNoActiveNode(e3Id);
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NotCreator.selector, address(this)));
+        payingBoard.recoverDirectPayment(pollId);
+
+        vm.startPrank(creator);
+        assertEq(payingBoard.recoverDirectPayment(pollId), 95e18);
+        assertEq(usd.balanceOf(creator), 95e18);
+        assertEq(usd.balanceOf(address(payingBoard)), 0);
+        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NothingToRecover.selector, pollId));
+        payingBoard.recoverDirectPayment(pollId);
+        vm.stopPrank();
     }
 
     function test_constructor_refusesMainnetAndAForeignProgram() public {
