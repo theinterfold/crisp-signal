@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { curationProblems, parsePollIds, parsePollRef as parse } from './curation'
+import { curationProblems, parsePollIds, parsePollRef as parse, parsePollRefs } from './curation'
 
 describe('parsePollIds', () => {
   it('reads a comma-separated list in order, allowing spaces', () => {
@@ -17,6 +17,21 @@ describe('parsePollIds', () => {
   it('reports each bad variable for the build', () => {
     expect(curationProblems({ VITE_FEATURED_POLLS: '1,2', VITE_HIDDEN_POLLS: 'x' })).toEqual([expect.stringMatching(/^VITE_HIDDEN_POLLS/)])
     expect(curationProblems({})).toEqual([])
+  })
+})
+
+describe('parsePollRefs', () => {
+  it('reads polls of this board and of the pilots, in order', () => {
+    expect(parsePollRefs('X', 'list/2, 1,gated/0')).toEqual([
+      { path: 'list', id: 2n },
+      { path: 'poll', id: 1n },
+      { path: 'gated', id: 0n },
+    ])
+    expect(parsePollRefs('X', ' ')).toEqual([])
+  })
+  it('rejects anything else, and only for the featured polls are pilots allowed', () => {
+    for (const bad of ['other/1', 'list/', 'list/x', '/list/1', '1,,2']) expect(() => parsePollRefs('X', bad)).toThrow(/^X/)
+    expect(curationProblems({ VITE_FEATURED_POLLS: 'list/2', VITE_HIDDEN_POLLS: 'list/2' })).toEqual([expect.stringMatching(/^VITE_HIDDEN_POLLS/)])
   })
 })
 

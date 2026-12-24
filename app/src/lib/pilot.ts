@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { RemoteInputConfig } from '@crisp-e3/aztec'
 import { createPublicClient, getAddress, http, type Address, type Hex } from 'viem'
 import { CHAIN, GATES, INTERFOLD_ADDRESS, MEMBERS } from '../config'
-import { crispAztecProgramAbi, crispSignalGatedAbi, E3Stage, interfoldAbi } from './abi'
+import { crispAztecProgramAbi, crispSignalGatedAbi, crispSignalMembersAbi, E3Stage, interfoldAbi } from './abi'
 import { getNode, loadSdk } from './aztec'
 import { isUnknownPoll } from './polls'
 
@@ -113,17 +113,20 @@ export type PilotPoll = PilotDeployment & {
 /** What every pilot board keeps of a poll. */
 type BoardPoll = { e3Id: bigint; creator: Address; createdAt: bigint; metadataCid: string }
 
-export async function loadPilotPoll(path: PilotPath, board: Address, id: bigint, poll: BoardPoll): Promise<PilotPoll> {
+/** `withAztec`: also read the round on Aztec, which loads its stack. */
+export async function loadPilotPoll(path: PilotPath, board: Address, id: bigint, poll: BoardPoll, withAztec = true): Promise<PilotPoll> {
   const { program, aztecContract } = await loadPilotDeployment(board)
   const args = [poll.e3Id] as const
   const [stage, e3, round, aztec] = await Promise.all([
     pilotClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3Stage', args }),
     pilotClient.readContract({ address: INTERFOLD_ADDRESS, abi: interfoldAbi, functionName: 'getE3', args }),
     pilotClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'getRound', args }),
-    loadPilotRound(path, poll.e3Id, aztecContract).catch((error) => {
-      console.warn('Could not read the round from Aztec', error)
-      return undefined
-    }),
+    withAztec
+      ? loadPilotRound(path, poll.e3Id, aztecContract).catch((error) => {
+          console.warn('Could not read the round from Aztec', error)
+          return undefined
+        })
+      : undefined,
   ])
   const tally = stage === E3Stage.Complete ? await pilotClient.readContract({ address: program, abi: crispAztecProgramAbi, functionName: 'decodeTally', args }) : undefined
   return {
@@ -147,6 +150,15 @@ export async function loadPilotPoll(path: PilotPath, board: Address, id: bigint,
     tally: tally ? [...tally] : undefined,
     aztec,
   }
+}
+
+/** A poll for the landing page, read from Ethereum alone. */
+export async function loadPilotSummary(path: PilotPath, id: bigint): Promise<PilotPoll> {
+  const board = (path === 'list' ? MEMBERS : GATES)?.board
+  if (!board) throw new Error('This site has no such polls.')
+  const call = { address: board, functionName: 'getPoll', args: [id] } as const
+  const poll = path === 'list' ? await pilotClient.readContract({ ...call, abi: crispSignalMembersAbi }) : await pilotClient.readContract({ ...call, abi: crispSignalGatedAbi })
+  return loadPilotPoll(path, board, id, poll, false)
 }
 
 export const pilotPollKey = (path: PilotPath, id: bigint | undefined) => ['pilot-poll', path, id?.toString()]

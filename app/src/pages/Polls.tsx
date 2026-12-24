@@ -9,7 +9,7 @@ import { eligibilityChips, errorMessage, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
 import { phaseOf, type Phase } from '../lib/phase'
-import { useFeaturedPolls, type Poll } from '../lib/polls'
+import { useFeaturedPolls, type FeaturedPoll } from '../lib/polls'
 
 /** Polls are unlisted: the landing page shows the featured ones and opens any other from its link or number. */
 export function PollsPage() {
@@ -45,7 +45,7 @@ export function PollsPage() {
         <section className="card flush">
           <div className="poll-list">
             {polls.data.map((poll) => (
-              <PollRow key={poll.id.toString()} poll={poll} phase={phaseOf(poll, now)} now={now} />
+              <PollRow key={`${poll.path}/${poll.id}`} poll={poll} phase={phaseOf(poll, now)} now={now} />
             ))}
           </div>
         </section>
@@ -82,26 +82,32 @@ function OpenPoll() {
   )
 }
 
-function PollRow({ poll, phase, now }: { poll: Poll; phase: Phase; now: number }) {
+/** The pilots number their polls from 0 too, so the kind goes with the number. */
+const KIND = { poll: '', list: 'Voter-list poll ', gated: 'Gated poll ' }
+
+/** Who can vote. The conditions of a gated poll take the Aztec SDK to read, so its page tells them. */
+const chipsOf = (poll: FeaturedPoll) => (poll.path === 'poll' ? eligibilityChips(poll.rules) : [poll.path === 'list' ? 'Voter list' : 'Entry conditions'])
+
+function PollRow({ poll, phase, now }: { poll: FeaturedPoll; phase: Phase; now: number }) {
   const metadata = useQuery({
     queryKey: ['metadata', poll.metadataCid],
     queryFn: () => fetchMetadata(poll.metadataCid),
     staleTime: Infinity,
   })
   return (
-    <Link to={`/poll/${poll.id}`} className="poll-row">
+    <Link to={`/${poll.path}/${poll.id}`} className="poll-row">
       <div>
         <div className="row">
           <PhaseBadge phase={phase} />
           <span className="eyebrow">
-            #{poll.id.toString()}
+            {KIND[poll.path]}#{poll.id.toString()}
             {metadata.data?.organisation && ` · ${metadata.data.organisation}`}
           </span>
         </div>
         <h3>{metadata.data?.title ?? (metadata.error ? 'Metadata unavailable' : 'Loading…')}</h3>
         {metadata.data && <p className="desc">{metadata.data.description}</p>}
         <div className="chips" style={{ marginTop: 14 }}>
-          {eligibilityChips(poll.rules).map((chip) => (
+          {chipsOf(poll).map((chip) => (
             <span className="chip" key={chip}>
               {chip}
             </span>
