@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
+import {CrispPilotBoard} from "../src/CrispPilotBoard.sol";
 import {CrispSignalMembers} from "../src/CrispSignalMembers.sol";
 import {IInterfold} from "../src/interfaces/IInterfold.sol";
 import {Interfold, Usd} from "./CrispSignalAztecRecovery.t.sol";
@@ -62,7 +63,7 @@ contract CrispSignalMembersTest is Test {
         board.createPoll(r);
         r = _request(7);
         r.maxFee = 99e6;
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.FeeAboveMax.selector, 100e6, 99e6));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.FeeAboveMax.selector, 100e6, 99e6));
         board.createPoll(r);
     }
 
@@ -70,7 +71,7 @@ contract CrispSignalMembersTest is Test {
         vm.prank(creator);
         (uint256 pollId,) = board.createPoll(_request(7));
         interfold.setRefund(40e6);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NotCreator.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NotCreator.selector, address(this)));
         board.claimRefund(pollId);
         vm.prank(creator);
         assertEq(board.claimRefund(pollId), 40e6);
@@ -88,32 +89,32 @@ contract CrispSignalMembersTest is Test {
         usd.approve(address(payingBoard), type(uint256).max);
         (uint256 pollId, uint256 e3Id) = payingBoard.createPoll(_request(7));
 
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.PollNotComplete.selector, pollId));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.PollNotComplete.selector, pollId));
         payingBoard.recoverDirectPayment(pollId);
         paying.completeNormally(e3Id);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.CommitteeNotEmpty.selector, pollId));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.CommitteeNotEmpty.selector, pollId));
         payingBoard.recoverDirectPayment(pollId);
         vm.stopPrank();
 
         paying.completeWithNoActiveNode(e3Id);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NotCreator.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NotCreator.selector, address(this)));
         payingBoard.recoverDirectPayment(pollId);
 
         vm.startPrank(creator);
         assertEq(payingBoard.recoverDirectPayment(pollId), 95e18);
         assertEq(usd.balanceOf(creator), 95e18);
         assertEq(usd.balanceOf(address(payingBoard)), 0);
-        vm.expectRevert(abi.encodeWithSelector(CrispSignalMembers.NothingToRecover.selector, pollId));
+        vm.expectRevert(abi.encodeWithSelector(CrispPilotBoard.NothingToRecover.selector, pollId));
         payingBoard.recoverDirectPayment(pollId);
         vm.stopPrank();
     }
 
     function test_constructor_refusesMainnetAndAForeignProgram() public {
         MockInterfold other = new MockInterfold();
-        vm.expectRevert(CrispSignalMembers.InvalidConfiguration.selector);
+        vm.expectRevert(CrispPilotBoard.InvalidConfiguration.selector);
         new CrispSignalMembers(IInterfold(address(interfold)), address(other));
         vm.chainId(1);
-        vm.expectRevert(CrispSignalMembers.TestnetOnly.selector);
+        vm.expectRevert(CrispPilotBoard.TestnetOnly.selector);
         new CrispSignalMembers(IInterfold(address(interfold)), address(interfold));
     }
 }
