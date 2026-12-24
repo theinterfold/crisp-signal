@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { List, X } from '@phosphor-icons/react'
-import { BOARD_ADDRESS, CHAIN, IS_MAINNET, SIBLING_SITE } from '../config'
+import { BOARD_ADDRESS, CHAIN, IS_MAINNET, MEMBERS, SIBLING_SITE } from '../config'
 import { ExplorerLink } from './ExplorerLink'
 import { InterfoldSymbol, InterfoldWordmark } from './InterfoldMark'
 
-// The wallet stack is only for creators, so it loads with the create page.
+// The wallet stack is for creators and for voters of voter-list polls, so it loads with those pages.
 const WalletProvider = lazy(() => import('../lib/wallet'))
 const ConnectButton = lazy(() => import('./ConnectButton').then((m) => ({ default: m.ConnectButton })))
 
 export function Layout() {
-  // Only creating a poll (or claiming a failed poll's refund) uses a wallet: voters register and vote without one.
+  // Creating a poll (or claiming a failed poll's refund) uses a wallet, and so does voting in a voter-list poll; other voters need none.
   const { pathname } = useLocation()
   const creating = pathname === '/create'
+  const usesWallet = creating || (MEMBERS !== undefined && pathname.startsWith('/members/'))
   // The nav collapses into a menu on narrow screens; on wide ones the `open` state is inert.
   const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => setMenuOpen(false), [pathname])
@@ -50,7 +51,7 @@ export function Layout() {
               </Link>
             )}
           </nav>
-          {creating && <ConnectButton />}
+          {usesWallet && <ConnectButton />}
           <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="site-nav" aria-label={menuOpen ? 'Close menu' : 'Open menu'} onClick={() => setMenuOpen((open) => !open)}>
             {menuOpen ? <X size={22} /> : <List size={22} />}
           </button>
@@ -89,7 +90,7 @@ export function Layout() {
       </footer>
     </>
   )
-  return creating ? (
+  return usesWallet ? (
     <Suspense fallback={null}>
       <WalletProvider>{page}</WalletProvider>
     </Suspense>

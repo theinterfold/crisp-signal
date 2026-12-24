@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Address } from 'viem'
 import { assertBytesMatchCid, isVerifiableCid, rawCid } from './cid'
 import { canonicalMetadataJson, labelsProblemOf, type PollMetadata } from './metadata'
 
@@ -80,6 +81,29 @@ describe('uploading poll details', () => {
     vi.stubGlobal('fetch', pin('QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'))
     const { uploadMetadata } = await import('./ipfs')
     await expect(uploadMetadata(doc(['Yes', 'No']))).rejects.toThrow(/could not be checked/)
+  })
+})
+
+describe('publishing a voter list', () => {
+  const members: Address[] = ['0x0000000000000000000000000000000000000001', '0x0000000000000000000000000000000000000002']
+  const bytes = (addresses: Address[]) => new TextEncoder().encode(JSON.stringify({ schema: 'crisp-signal/voters@1', addresses }))
+  const serve = (cid: string, content: Response) =>
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).startsWith('/api/pin') ? new Response(JSON.stringify({ cid })) : content)))
+
+  it('returns the CID once the list can be read back', async () => {
+    const cid = await rawCid(bytes(members))
+    serve(cid, new Response(bytes(members)))
+    const { uploadVoterList } = await import('./ipfs')
+    await expect(uploadVoterList(members)).resolves.toBe(cid)
+  })
+
+  it('refuses a list nobody can read, or another one, before the creator pays', async () => {
+    serve(await rawCid(bytes(members)), new Response('', { status: 504 }))
+    const { uploadVoterList } = await import('./ipfs')
+    await expect(uploadVoterList(members)).rejects.toThrow(/could not be read back/)
+    const other = members.slice(0, 1)
+    serve(await rawCid(bytes(other)), new Response(bytes(other)))
+    await expect(uploadVoterList(members)).rejects.toThrow(/names a different list/)
   })
 })
 

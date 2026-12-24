@@ -17,6 +17,8 @@ export type CspHosts = {
   l1Rpc?: string
   /** The IPFS gateway poll details are read from. */
   ipfsGateway: string
+  /** The CRISP server and Ethereum endpoint of voter-list polls (testnet only). */
+  members?: readonly string[]
 }
 
 /** Hosts every build talks to whatever its configuration. */
@@ -61,7 +63,7 @@ function policyOf(connect: readonly string[], extra: readonly string[] = []): st
 /** The policy of one build, from the hosts it is configured with (injected as a `<meta>` tag, see `vite.config.ts`). */
 export function contentSecurityPolicy(hosts: CspHosts): string {
   // `data:` lets bb.js fetch the WebAssembly module it inlines as a data URL; a data URL reaches no host.
-  return policyOf(["'self'", 'data:', origin(hosts.crispServer), origin(hosts.aztecNode), ...(hosts.l1Rpc ? [origin(hosts.l1Rpc)] : []), origin(hosts.ipfsGateway), ...FIXED_CONNECT])
+  return policyOf(["'self'", 'data:', origin(hosts.crispServer), origin(hosts.aztecNode), ...(hosts.l1Rpc ? [origin(hosts.l1Rpc)] : []), origin(hosts.ipfsGateway), ...(hosts.members ?? []).map(origin), ...FIXED_CONNECT])
 }
 
 /**

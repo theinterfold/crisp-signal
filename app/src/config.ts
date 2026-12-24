@@ -78,6 +78,16 @@ type NetworkConfig = {
   faucet: Address | undefined
   /** The other site, for the link between them. */
   sibling: { label: string; url: string }
+  /** Voter-list polls (`CrispSignalMembers`): a testnet pilot, so undefined on mainnet, where no page of it exists. */
+  members: MembersConfig | undefined
+}
+
+export type MembersConfig = {
+  board: Address
+  /** `CRISPProgram`: ballots are cast on Ethereum, not on Aztec. */
+  program: Address
+  crispServerUrl: string
+  rpcUrl: string
 }
 
 /** The optional testnet CrispFpc: unset means SponsoredFPC; a set value must be a 32-byte Aztec address. */
@@ -121,6 +131,12 @@ function testnet(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string | unde
     feeToken: undefined,
     faucet: '0x1B4340A65BB669267BF5DE37385B139987C3F09c',
     sibling: { label: 'Go to production', url: 'https://poll.theinterfold.com' },
+    members: {
+      board: '0xa283592355d2556919E1E136fE22bFC33820e007',
+      program: '0x1b3a9c730b3D46Db0f9A57938F84cE3B58E49De4',
+      crispServerUrl: DEFAULT_HOSTS.membersCrispServer,
+      rpcUrl: env.VITE_L1_RPC_URL || DEFAULT_HOSTS.membersRpc,
+    },
   }
 }
 
@@ -167,6 +183,7 @@ function mainnetConfig(): Omit<NetworkConfig, 'rpcUrl'> & { rpcOverride: string 
     feeToken: '0xdC035D45d973E3EC169d2276DDab16f1e407384F',
     faucet: undefined,
     sibling: { label: 'Try the testnet', url: 'https://poll-testnet.theinterfold.com' },
+    members: undefined,
   }
 }
 
@@ -195,6 +212,7 @@ export const FEE_TOKEN = NETWORK.feeToken
 export const PARAM_SET = NETWORK.paramSet
 export const COMMITTEE_SIZES = NETWORK.committeeSizes
 export const SIBLING_SITE = NETWORK.sibling
+export const MEMBERS = NETWORK.members
 
 /** IPFS reads go through this gateway (the same on both networks: polls' metadata is pinned the same way). */
 export const IPFS_GATEWAY: string = (env.VITE_IPFS_GATEWAY || DEFAULT_HOSTS.ipfsGateway).replace(/\/?$/, '/')

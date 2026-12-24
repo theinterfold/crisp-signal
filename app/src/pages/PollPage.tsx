@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from '@phosphor-icons/react'
@@ -11,6 +11,7 @@ import { phaseOf, type Phase } from '../lib/phase'
 import { isUnknownPoll, NationalityMode, usePoll, useRulesCheck, type Poll } from '../lib/polls'
 import { Notice, PhaseBadge, Results } from '../components/PollBits'
 import { ResultStatus } from '../components/ResultStatus'
+import { ShareLink } from '../components/ShareLink'
 import { VotePanel } from '../components/VotePanel'
 import { useDeployment } from '../lib/aztec'
 import { useInputRootTx, usePollCreationTx } from '../lib/explorer'
@@ -19,29 +20,6 @@ import { ExplorerLink } from '../components/ExplorerLink'
 
 // The wallet stack loads only for the creator of a failed poll.
 const CreatorRefund = lazy(() => import('../components/CreatorRefund'))
-
-/** The poll's link: polls are unlisted, so voters reach a poll only through it. */
-function ShareLink({ id }: { id: bigint }) {
-  const url = `${window.location.origin}/poll/${id}`
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-    } catch {
-      // No clipboard permission: the link stays selectable in the field.
-      setCopied(false)
-    }
-  }
-  return (
-    <div className="input-group">
-      <input className="input" readOnly value={url} aria-label="Poll link" onFocus={(e) => e.currentTarget.select()} />
-      <button type="button" className="btn secondary" onClick={() => void copy()}>
-        {copied ? 'Copied' : 'Copy link'}
-      </button>
-    </div>
-  )
-}
 
 /** A poll that is open or about to open: ballots are coming, so the prover is prepared while the voter reads. */
 const warmsUp = (phase: Phase) => phase === 'open' || phase === 'preparing' || phase === 'scheduled'
@@ -147,7 +125,7 @@ export function PollPage() {
               {timing(phase, p.opensAt, p.closesAt, now)} · Created by <ExplorerLink chain="l1" kind="address" id={p.creator} label={shortAddress(p.creator)} />
             </p>
             {created && <Notice tone="success">Your poll is created. It is unlisted: share this link with your voters.</Notice>}
-            <ShareLink key={p.id.toString()} id={p.id} />
+            <ShareLink key={p.id.toString()} path={`/poll/${p.id}`} />
             {metadata.error && <Notice tone="warning">Poll details could not be loaded from IPFS: {errorMessage(metadata.error)}</Notice>}
             {optionMismatch && (
               <Notice tone="error">

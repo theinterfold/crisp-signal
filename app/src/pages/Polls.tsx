@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from '@phosphor-icons/react'
 import { MiniBar, Notice, PhaseBadge } from '../components/PollBits'
 import { parsePollRef } from '../curation'
-import { SIBLING_SITE } from '../config'
+import { MEMBERS, SIBLING_SITE } from '../config'
 import { eligibilityChips, errorMessage, timing } from '../lib/format'
 import { useNow } from '../lib/clock'
 import { fetchMetadata } from '../lib/ipfs'
@@ -61,12 +61,12 @@ function OpenPoll() {
   const [invalid, setInvalid] = useState(false)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const ref = parsePollRef(value, window.location.host, new URL(SIBLING_SITE.url).host)
+    const ref = parsePollRef(value, window.location.host, new URL(SIBLING_SITE.url).host, MEMBERS !== undefined)
     setInvalid(ref === undefined)
     if (ref === undefined) return
     // A link to another site (the other network's board) opens there: the same id here would be another poll.
     if ('url' in ref) window.location.assign(ref.url)
-    else navigate(`/poll/${ref.id}`)
+    else navigate(`/${ref.members ? 'members' : 'poll'}/${ref.id}`)
   }
   return (
     <form className="card field" onSubmit={submit}>

@@ -188,6 +188,46 @@ and `CRISP_PROGRAM()` is the program, and verify the source:
 After changing the contracts, regenerate the app's ABI from `contracts/out` into
 `app/src/lib/contracts.generated.ts`.
 
+### Voter-list polls (testnet pilot)
+
+`CrispSignalMembers` is a second board, on Sepolia only, for polls where a fixed list of Ethereum addresses can vote. It
+requests its E3s with CRISP's Ethereum program (`CRISPProgram`), not the Aztec one, and voters sign their encrypted ballot with
+the listed wallet. The board holds the Merkle root of the voters and the IPFS CID of their addresses (`getCensusCommitment`).
+
+- **The creator picks the voters**: Session node operators (all, or those running at least N nodes), people who stake in a
+  node without running one (optionally above a minimum stake), only the people of chosen nodes, extra addresses, or a mix. Each
+  address gets one vote, whatever the groups it is in.
+- **The poll page says who is on a list by itself.** The nodes, operators and stakers are read from Session's contract on
+  Arbitrum at one block and shipped with the app (`app/src/data/sessionNodes.json`). Anything else on a
+  list is shown as added by the creator.
+- **The root decides who can vote, IPFS only carries the addresses.** The CRISP server downloads them, and posts the root to the
+  program only if they rebuild the one on the board. The voter's browser makes the same check before it makes a ballot, and
+  refuses a round whose posted root differs. If the list cannot be downloaded nobody can vote, so the create page reads it back
+  from the gateway before the creator pays.
+- **It needs a CRISP server that knows `getCensusCommitment`.** An older one finds no census for these rounds, and they take no
+  votes.
+- **The choice is secret, the address is not.** Anyone can see which addresses have a ballot. A mask looks like a ballot, so
+  one on an address does not prove its owner voted.
+- **Contract wallets cannot vote**: the ballot needs an ECDSA signature by the listed address.
+- **The app trusts neither the server's list nor its key.** It compares the posted root with the board's, and checks
+  the committee key against the commitment on Ethereum.
+- **Lists hold up to 5,000 addresses** in the app: 220 kB, which IPFS keeps in one block, so the browser can check it against its
+  CID. A poll costs the same gas whatever its size, and its list never changes.
+- **Results take 3 to 5 hours**, three of which the program keeps for publishing the last ballots.
+- **A failed round's refund** can be claimed once Interfold's window for penalising its nodes has passed. The app settles the
+  round (`processE3Failure`) first when nobody has.
+- The CRISP server pays for a few ballots per address and round; after that the voter's own wallet sends the transaction.
+
+```bash
+cd contracts
+node scripts/session-nodes.mjs snapshot   # reads nodes, operators and stakers from Arbitrum into the app
+node scripts/session-nodes.mjs check      # reads the same block again and compares
+forge script script/DeployMembers.s.sol --rpc-url sepolia --broadcast --private-key $PRIVATE_KEY
+```
+
+The board is `0xa283592355d2556919E1E136fE22bFC33820e007` and its polls are at `/members/<id>`, numbered apart from the main
+board's. A new board needs its address updated in the testnet entry of `app/src/config.ts`.
+
 ## App
 
 ```sh
@@ -282,8 +322,8 @@ README: the app refuses any other class), and a real registration and vote throu
 | `VITE_ZKPASSPORT_DOMAIN` | ZKPassport domain of the Aztec contract (default `poll-testnet.theinterfold.com`) |
 | `VITE_FEE_FPC_ADDRESS` | testnet build, optional: a `CrispFpc` on the Aztec testnet (32-byte address). Set, fees are paid through it with the CRISP server's tickets, as on mainnet (the server needs its `FEE_*` variables); unset, Aztec's SponsoredFPC pays (see [FEES.md](FEES.md)). A malformed value fails the build (and the page load). Mainnet uses `VITE_MAINNET_FEE_FPC_ADDRESS`, required |
 | `VITE_ZKPASSPORT_AZTEC_NETWORK` | testnet build, optional: `aztec_testnet` (default) or `aztec`. The proof is bound to the voter's account and this network. It must match the deployed CRISP Aztec contract: the one of the board above needs `aztec_testnet`; older verifiers commit to `user_address` alone and reject a chain-bound proof with "param commitment mismatch" |
-| `VITE_IPFS_GATEWAY` | Reads poll metadata |
-| `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata. Never bundled |
+| `VITE_IPFS_GATEWAY` | Reads poll metadata and voter lists |
+| `PINATA_JWT` | Server only: `/api/pin` uses it to pin poll metadata and voter lists. Never bundled |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional: adds WalletConnect to the wallet modal (poll creators only) |
 
 **Ethereum reads.** *Mainnet:* every read (the board, the program, the Interfold's E3 with its committee key commitment, the round, the
@@ -359,7 +399,7 @@ compute window is 7 days, the decryption window 6 hours and the whole round at m
 ### Hosting and hardening
 
 - **`/api/pin`** (the Pinata key) pins only a poll document, only for a request from the site itself (`Origin` equal to the request's origin
-  or listed in `PIN_ALLOWED_ORIGINS`, comma separated, e.g. a preview domain), only as `application/json`, at most 16 kB, and at most 10
+  or listed in `PIN_ALLOWED_ORIGINS`, comma separated, e.g. a preview domain), only as `application/json`, at most 16 kB (a voter list, on testnet only: 256 kB), and at most 10
   per hour per caller and 200 per hour per function instance (`api/_guard.ts`). The limiter lives in memory, so it bounds one instance:
   also add a Vercel Firewall rate-limit rule for `/api/pin` and a usage alert on the Pinata key.
 - **Poll details are verified.** The board stores an IPFS CID; the app hashes what the gateway returns and shows it only if it is that

@@ -23,7 +23,7 @@ describe('parsePollIds', () => {
 describe('parsePollRef', () => {
   const HERE = 'poll.theinterfold.com'
   const SIBLING = 'poll-testnet.theinterfold.com'
-  const parsePollRef = (input: string, host: string) => parse(input, host, SIBLING)
+  const parsePollRef = (input: string, host: string, hasMembers = false) => parse(input, host, SIBLING, hasMembers)
   it('reads a number, #number or a link to this site as a poll here', () => {
     expect(parsePollRef('12', HERE)).toEqual({ id: 12n })
     expect(parsePollRef(' #12 ', HERE)).toEqual({ id: 12n })
@@ -40,6 +40,15 @@ describe('parsePollRef', () => {
     expect(parsePollRef('https://poll.theinterfold.com/create', HERE)).toBeUndefined()
     expect(parsePollRef('https://poll.theinterfold.com/poll/12/extra', HERE)).toBeUndefined()
     expect(parsePollRef('javascript:alert(1)//poll/12', HERE)).toBeUndefined()
+  })
+  it('tells a voter-list poll from the poll with the same number', () => {
+    expect(parsePollRef('https://poll.theinterfold.com/members/12', HERE, true)).toEqual({ id: 12n, members: true })
+    expect(parsePollRef('https://evil.example/members/12', HERE, true)).toBeUndefined()
+  })
+  it('opens a voter-list poll only on the site that has such polls', () => {
+    expect(parsePollRef('https://poll.theinterfold.com/members/12', HERE)).toBeUndefined()
+    expect(parsePollRef('https://poll-testnet.theinterfold.com/members/12', HERE)).toEqual({ url: 'https://poll-testnet.theinterfold.com/members/12' })
+    expect(parsePollRef('https://poll-testnet.theinterfold.com/members/12', HERE, true)).toBeUndefined()
   })
   it('refuses links to any other host, and plain http to the sibling', () => {
     expect(parsePollRef('https://evil.example/poll/1', HERE)).toBeUndefined()

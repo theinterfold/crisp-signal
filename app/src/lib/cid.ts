@@ -57,7 +57,7 @@ export function isVerifiableCid(cid: string): boolean {
 /** Throws unless `bytes` are exactly what `cid` names. A CID of another form is refused, never taken on trust. */
 export async function assertBytesMatchCid(cid: string, bytes: Uint8Array): Promise<void> {
   if (!isVerifiableCid(cid)) {
-    throw new Error(`The poll's metadata CID (${cid.slice(0, 24)}…) is not a raw sha2-256 CIDv1 (bafkrei…), so its content cannot be checked and is not shown.`)
+    throw new Error(`The poll's IPFS CID (${cid.slice(0, 24)}…) is not a raw sha2-256 CIDv1 (bafkrei…), so its content cannot be checked and is not shown.`)
   }
   if ((await rawCid(bytes)) !== cid) {
     throw new Error('The IPFS gateway returned content that does not match the poll\'s CID, so it is not shown.')
