@@ -25,6 +25,8 @@ export type Voter = {
   cast: (session: AztecSession, args: CastArguments) => Promise<SentTx>
   /** Who can vote now, checked against the contract. */
   census: () => Promise<Census>
+  /** The voter's own slot. */
+  own: Address
   /** How many votes a slot has. */
   votes: (slot: Address) => number
   /** Signs the ballot with the key of the voter's own slot. */
@@ -143,6 +145,8 @@ export async function castInput({
               typeof stagingSigner === 'function'
                 ? (digest) => (onStep('staging'), stagingSigner(digest))
                 : { signTypedData: (typedData) => (onStep('staging'), stagingSigner.signTypedData(typedData)) },
+            // The voter's own votes, also when the input is a mask of a slot with others.
+            credits: BigInt(voter.votes(voter.own)),
             maxRequests: server.staging_max_requests,
             counter: Number(localStorage.getItem(voter.counterKey) ?? 0),
           },

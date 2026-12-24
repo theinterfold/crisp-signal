@@ -45,6 +45,7 @@ export function gatedVoter(e3Id: bigint, privateKey: Hex): Voter {
     client: getGatedClient,
     cast: async (session, args) => (await gatedClientOf(session)).cast(args),
     census: async () => (await getGatedClient()).getCensus(e3Id),
+    own: account.address,
     votes: () => 1,
     signBallot: (typedData) => account.signTypedData(typedData),
     stagingSigner: (hash) => sign({ hash, privateKey, to: 'hex' }),

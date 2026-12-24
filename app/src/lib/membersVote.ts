@@ -52,6 +52,7 @@ export function listVoter(e3Id: bigint, list: VoterList, wallet: Address, sign: 
       if ((await client.getCensusRoot(e3Id)) !== list.root) throw new Error("The voter tree of this round on Aztec is not the poll's, so ballots are not made for it.")
       return list
     },
+    own: wallet,
     votes: (slot) => votesOf(list, slot),
     signBallot: signer,
     stagingSigner: { signTypedData: signer },
